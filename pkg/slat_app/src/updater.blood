@@ -2,12 +2,13 @@ namespace slat_app
 
 /// Current packaged Slat version matching `package.blood` & `slat_core.VERSION`.
 pub const CURRENT_VERSION: str = slat_core.VERSION
-pub const DEFAULT_RELEASES_API_URL: str = "https://api.github.com/repos/xchrisbailey/slat/releases?per_page=20"
+pub const DEFAULT_RELEASES_API_URL: str = "https://api.github.com/repos/xchrisbailey/slat-blood/releases?per_page=20"
 pub const EXPECTED_TEAM_ID: str = "5U2B7W5F39"
-pub const EXPECTED_BUNDLE_ID: str = "dev.slat.browser"
-pub const EXPECTED_ENGINE_BUNDLE_ID: str = "dev.slat.engine"
-pub const EXPECTED_BLOOD_BUNDLE_ID: str = "dev.slat.browser.blood"
-pub const EXPECTED_BLOOD_ENGINE_BUNDLE_ID: str = "dev.slat.engine.blood"
+/// Slat Blood installs beside the Rust Slat.app, so the updater accepts only its own bundle IDs and
+/// DMG names; anything looser could replace this app with the Rust one.
+pub const EXPECTED_BUNDLE_ID: str = "dev.slat.browser.blood"
+pub const EXPECTED_ENGINE_BUNDLE_ID: str = "dev.slat.engine.blood"
+pub const DMG_NAME_PREFIX: str = "Slat-Blood-"
 
 priv const CURL_BIN: str = "/usr/bin/curl"
 priv const SHASUM_BIN: str = "/usr/bin/shasum"
@@ -381,7 +382,7 @@ pub fn select_newer_release(
         let dmg_idx: Option<u64> = .None
         for ai in 0u64..rel.assets.len() {
             let a = rel.assets[ai]
-            if a.name.starts_with("Slat-")
+            if a.name.starts_with(DMG_NAME_PREFIX)
                 && a.name.ends_with(arch_suffix)
                 && is_allowed_download_url(a.browser_download_url)
             {
@@ -538,7 +539,7 @@ pub fn resolve_install_target(current_exe: str) -> Result<str, str> needs { Slat
     let is_app = slat_core.to_ascii_lower(app_name).ends_with(".app")
 
     if !is_macos || !is_contents || !is_app {
-        return .Err("In-app updates are only available when running the packaged Slat.app")
+        return .Err("In-app updates are only available when running the packaged Slat Blood.app")
     }
 
     let resolved = SlatMacPlatform.realpath(app_dir) ?? app_dir.clone()
@@ -561,7 +562,7 @@ priv fn check_parent_writable(target_app: str) -> Result<str, str> needs { std.s
     if ok {
         .Ok(parent)
     } else {
-        .Err("Move Slat.app to a writable Applications folder to auto-update")
+        .Err("Move Slat Blood.app to a writable Applications folder to auto-update")
     }
 }
 
@@ -609,7 +610,7 @@ priv fn run_sys_cmd(bin: str, args: [str]) -> Result<(str, str), str> needs { st
     }
 }
 
-priv fn verify_staged_app(staged_app: str, expected_version: str) -> Result<(), str> needs { std.sys.Fs, std.sys.Process } {
+priv fn verify_staged_app(staged_app: str, expected_version: str) -> Result<(), str> needs { std.sys.Process } {
     // 1. Deep strict codesign verification
     if run_sys_cmd(CODESIGN_BIN, ["--verify", "--deep", "--strict", staged_app.clone()]) is .Err(e) {
         return .Err("Code signature verification failed: ${e}")
@@ -620,26 +621,17 @@ priv fn verify_staged_app(staged_app: str, expected_version: str) -> Result<(), 
         .Ok((_, stderr)) => stderr
         .Err(e) => return .Err("codesign -dvv failed: ${e}")
     }
-    let app_bundle_ok = verify_codesign_dvv_output(app_dvv, EXPECTED_BUNDLE_ID, EXPECTED_TEAM_ID)
-    let blood_bundle_ok = verify_codesign_dvv_output(app_dvv, EXPECTED_BLOOD_BUNDLE_ID, EXPECTED_TEAM_ID)
-    if app_bundle_ok is .Err(err_a) && blood_bundle_ok is .Err(_) {
-        return .Err(err_a)
+    if verify_codesign_dvv_output(app_dvv, EXPECTED_BUNDLE_ID, EXPECTED_TEAM_ID) is .Err(e) {
+        return .Err(e)
     }
 
     // 3. codesign -dvv on nested engine bundle
-    let blood_eng = "${staged_app}/Contents/Resources/Slat Engine Blood.app"
-    let rust_eng = "${staged_app}/Contents/Resources/Slat Engine.app"
-    let is_blood_eng: bool = try { std.sys.Fs.exists(blood_eng)? } catch { std.sys.IoError { .. } => false }
-    let (engine_app, expected_eng_id): (str, str) = if is_blood_eng {
-        (blood_eng, EXPECTED_BLOOD_ENGINE_BUNDLE_ID)
-    } else {
-        (rust_eng, EXPECTED_ENGINE_BUNDLE_ID)
-    }
+    let engine_app = "${staged_app}/Contents/Resources/Slat Engine Blood.app"
     let eng_dvv = match run_sys_cmd(CODESIGN_BIN, ["-dvv", engine_app]) {
         .Ok((_, stderr)) => stderr
         .Err(e) => return .Err("codesign -dvv (engine) failed: ${e}")
     }
-    if verify_codesign_dvv_output(eng_dvv, expected_eng_id, EXPECTED_TEAM_ID) is .Err(e) {
+    if verify_codesign_dvv_output(eng_dvv, EXPECTED_ENGINE_BUNDLE_ID, EXPECTED_TEAM_ID) is .Err(e) {
         return .Err(e)
     }
 
@@ -696,7 +688,7 @@ pub fn LiveUpdaterBackend.check_latest(
     args.push("-H")
     args.push("Accept: application/vnd.github+json")
     args.push("-H")
-    args.push("User-Agent: Slat/${CURRENT_VERSION}")
+    args.push("User-Agent: Slat-Blood/${CURRENT_VERSION}")
     args.push(u.api_url.clone())
 
     let stdout = match run_sys_cmd(CURL_BIN, args.view_of()) {
@@ -792,16 +784,10 @@ pub fn LiveUpdaterBackend.download_and_stage(
         let _ = run_sys_cmd(HDIUTIL_BIN, ["detach", "-force", mount_point.clone()])
     }
 
-    let mounted_blood = "${mount_point}/Slat Blood.app"
-    let mounted_rust = "${mount_point}/Slat.app"
-    let has_blood: bool = try { std.sys.Fs.exists(mounted_blood)? } catch { std.sys.IoError { .. } => false }
-    let has_rust: bool = try { std.sys.Fs.exists(mounted_rust)? } catch { std.sys.IoError { .. } => false }
-    let mounted_app = if has_blood {
-        mounted_blood
-    } else if has_rust {
-        mounted_rust
-    } else {
-        return .Err("Downloaded DMG does not contain Slat.app")
+    let mounted_app = "${mount_point}/Slat Blood.app"
+    let has_app: bool = try { std.sys.Fs.exists(mounted_app)? } catch { std.sys.IoError { .. } => false }
+    if !has_app {
+        return .Err("Downloaded DMG does not contain Slat Blood.app")
     }
 
     let staged_app = "${target_parent}/.Slat.app.update-${pid}"

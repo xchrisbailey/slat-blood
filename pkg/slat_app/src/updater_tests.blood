@@ -18,7 +18,7 @@ priv fn make_gh_release(
         tag_name: tag.clone(),
         draft,
         prerelease,
-        html_url: "https://github.com/xchrisbailey/slat/releases/tag/${tag}",
+        html_url: "https://github.com/xchrisbailey/slat-blood/releases/tag/${tag}",
         body: .Some("release notes"),
         assets: move assets,
     }
@@ -53,7 +53,7 @@ test "updater: SemVer parsing, build metadata, and ordering laws" {
 }
 
 test "updater: parse_github_releases_json handles GitHub API payloads with extra fields" {
-    let payload = "[{\"id\":123,\"tag_name\":\"v0.3.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://github.com/xchrisbailey/slat/releases/tag/v0.3.0\",\"body\":\"Highlights\",\"assets\":[{\"id\":1,\"name\":\"Slat-0.3.0-arm64.dmg\",\"size\":5242880,\"browser_download_url\":\"https://example.com/Slat-0.3.0-arm64.dmg\"},{\"id\":2,\"name\":\"Slat-0.3.0-arm64.dmg.sha256\",\"size\":88,\"browser_download_url\":\"https://example.com/Slat-0.3.0-arm64.dmg.sha256\"}]}]"
+    let payload = "[{\"id\":123,\"tag_name\":\"v0.3.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://github.com/xchrisbailey/slat-blood/releases/tag/v0.3.0\",\"body\":\"Highlights\",\"assets\":[{\"id\":1,\"name\":\"Slat-Blood-0.3.0-arm64.dmg\",\"size\":5242880,\"browser_download_url\":\"https://example.com/Slat-Blood-0.3.0-arm64.dmg\"},{\"id\":2,\"name\":\"Slat-Blood-0.3.0-arm64.dmg.sha256\",\"size\":88,\"browser_download_url\":\"https://example.com/Slat-Blood-0.3.0-arm64.dmg.sha256\"}]}]"
     let parsed = parse_github_releases_json(payload)
     assert parsed.is_ok()
     if parsed is .Ok(rs) {
@@ -64,7 +64,7 @@ test "updater: parse_github_releases_json handles GitHub API payloads with extra
         assert picked is .Some(_)
         if picked is .Some(rel) {
             assert rel.version == "0.3.0"
-            assert rel.dmg_name == "Slat-0.3.0-arm64.dmg"
+            assert rel.dmg_name == "Slat-Blood-0.3.0-arm64.dmg"
             assert rel.dmg_size_bytes == 5242880u64
         }
     }
@@ -74,25 +74,31 @@ test "updater: parse_github_releases_json handles GitHub API payloads with extra
 
 test "updater: select_newer_release filters drafts, arch, missing sha256, non-HTTPS, and picks highest" {
     let releases: Vec<GitHubRelease> = [
-        make_gh_release("v0.1.0", false, true, "Slat-0.1.0-arm64.dmg", "https://example.com/0.1.0.dmg", .Some("https://example.com/0.1.0.dmg.sha256")),
-        make_gh_release("v9.0.0", true, false, "Slat-9.0.0-arm64.dmg", "https://example.com/9.0.0.dmg", .Some("https://example.com/9.0.0.dmg.sha256")),
-        make_gh_release("v2.0.0", false, true, "Slat-2.0.0-x86_64.dmg", "https://example.com/2.0.0.dmg", .Some("https://example.com/2.0.0.dmg.sha256")),
-        make_gh_release("v1.5.0", false, false, "Slat-1.5.0-arm64.dmg", "https://example.com/1.5.0.dmg", .None),
-        make_gh_release("v1.4.0", false, false, "Slat-1.4.0-arm64.dmg", "http://example.com/1.4.0.dmg", .Some("https://example.com/1.4.0.dmg.sha256")),
-        make_gh_release("v0.3.0", false, true, "Slat-0.3.0-arm64.dmg", "https://example.com/0.3.0.dmg", .Some("https://example.com/0.3.0.dmg.sha256")),
-        make_gh_release("v0.2.0", false, true, "Slat-0.2.0-arm64.dmg", "https://example.com/0.2.0.dmg", .Some("https://example.com/0.2.0.dmg.sha256")),
+        make_gh_release("v0.1.0", false, true, "Slat-Blood-0.1.0-arm64.dmg", "https://example.com/0.1.0.dmg", .Some("https://example.com/0.1.0.dmg.sha256")),
+        make_gh_release("v9.0.0", true, false, "Slat-Blood-9.0.0-arm64.dmg", "https://example.com/9.0.0.dmg", .Some("https://example.com/9.0.0.dmg.sha256")),
+        make_gh_release("v2.0.0", false, true, "Slat-Blood-2.0.0-x86_64.dmg", "https://example.com/2.0.0.dmg", .Some("https://example.com/2.0.0.dmg.sha256")),
+        make_gh_release("v1.5.0", false, false, "Slat-Blood-1.5.0-arm64.dmg", "https://example.com/1.5.0.dmg", .None),
+        make_gh_release("v1.4.0", false, false, "Slat-Blood-1.4.0-arm64.dmg", "http://example.com/1.4.0.dmg", .Some("https://example.com/1.4.0.dmg.sha256")),
+        make_gh_release("v0.3.0", false, true, "Slat-Blood-0.3.0-arm64.dmg", "https://example.com/0.3.0.dmg", .Some("https://example.com/0.3.0.dmg.sha256")),
+        make_gh_release("v0.2.0", false, true, "Slat-Blood-0.2.0-arm64.dmg", "https://example.com/0.2.0.dmg", .Some("https://example.com/0.2.0.dmg.sha256")),
     ]
     let picked = select_newer_release("0.1.0", "-arm64.dmg", releases.view_of())
     assert picked is .Some(_)
     if picked is .Some(rel) {
         assert rel.version == "0.3.0"
-        assert rel.dmg_name == "Slat-0.3.0-arm64.dmg"
+        assert rel.dmg_name == "Slat-Blood-0.3.0-arm64.dmg"
     }
     assert select_newer_release("0.3.0", "-arm64.dmg", releases.view_of()) is .None
+
+    // A Rust Slat release must never be offered as a Slat Blood update.
+    let rust_release: Vec<GitHubRelease> = [
+        make_gh_release("v0.4.0", false, false, "Slat-0.4.0-arm64.dmg", "https://example.com/0.4.0.dmg", .Some("https://example.com/0.4.0.dmg.sha256")),
+    ]
+    assert select_newer_release("0.1.0", "-arm64.dmg", rust_release.view_of()) is .None
 }
 
 test "updater: parse_sha256_file accepts valid hex and rejects malformed inputs" {
-    let valid = "ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789  Slat-0.2.0-arm64.dmg\n"
+    let valid = "ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789  Slat-Blood-0.2.0-arm64.dmg\n"
     let ok = parse_sha256_file(valid)
     assert ok == .Ok("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
     assert parse_sha256_file("").is_err()
@@ -102,10 +108,13 @@ test "updater: parse_sha256_file accepts valid hex and rejects malformed inputs"
 }
 
 test "updater: verify_codesign_dvv_output checks bundle ID, Team ID, Developer ID, and hardened runtime" {
-    let good = "Executable=/Applications/Slat.app/Contents/MacOS/slat-app\nIdentifier=dev.slat.browser\nFormat=app bundle with Mach-O thin (arm64)\nCodeDirectory v=20500 size=534876 flags=0x10000(runtime) hashes=16708+3 location=embedded\nAuthority=Developer ID Application: EXAMPLE (5U2B7W5F39)\nAuthority=Developer ID Certification Authority\nTeamIdentifier=5U2B7W5F39\n"
+    let good = "Executable=/Applications/Slat Blood.app/Contents/MacOS/slat-app\nIdentifier=dev.slat.browser.blood\nFormat=app bundle with Mach-O thin (arm64)\nCodeDirectory v=20500 size=534876 flags=0x10000(runtime) hashes=16708+3 location=embedded\nAuthority=Developer ID Application: EXAMPLE (5U2B7W5F39)\nAuthority=Developer ID Certification Authority\nTeamIdentifier=5U2B7W5F39\n"
     assert verify_codesign_dvv_output(good, EXPECTED_BUNDLE_ID, EXPECTED_TEAM_ID).is_ok()
     assert verify_codesign_dvv_output(good, EXPECTED_ENGINE_BUNDLE_ID, EXPECTED_TEAM_ID).is_err()
     assert verify_codesign_dvv_output(good, EXPECTED_BUNDLE_ID, "OTHERTEAM1").is_err()
+
+    let rust_app = good.replace("Identifier=dev.slat.browser.blood", "Identifier=dev.slat.browser")
+    assert verify_codesign_dvv_output(rust_app, EXPECTED_BUNDLE_ID, EXPECTED_TEAM_ID).is_err()
 
     let no_runtime = good.replace("(runtime)", "(none)")
     assert verify_codesign_dvv_output(no_runtime, EXPECTED_BUNDLE_ID, EXPECTED_TEAM_ID).is_err()
@@ -119,7 +128,7 @@ test "updater: resolve_install_target accepts packaged .app and rejects bare bin
         let bundle_ok = resolve_install_target("/Applications/Slat Blood.app/Contents/MacOS/slat-app")
         assert bundle_ok == .Ok("/Applications/Slat Blood.app")
 
-        let bare_err = resolve_install_target("/Users/example/slat/blood/target/debug/slat-app")
+        let bare_err = resolve_install_target("/Users/example/slat-blood/target/debug/slat-app")
         assert bare_err.is_err()
     }
 }
@@ -144,10 +153,10 @@ test "updater: SlatApp check_for_updates and install_available_update via MockUp
         app.set_updater(UpdaterBackend.from_mock(MockUpdaterBackend.with_release(UpdateRelease {
             version: "0.9.0",
             tag_name: "v0.9.0",
-            html_url: "https://github.com/xchrisbailey/slat/releases/tag/v0.9.0",
-            dmg_name: "Slat-0.9.0-arm64.dmg",
-            dmg_url: "https://example.com/Slat-0.9.0-arm64.dmg",
-            sha256_url: "https://example.com/Slat-0.9.0-arm64.dmg.sha256",
+            html_url: "https://github.com/xchrisbailey/slat-blood/releases/tag/v0.9.0",
+            dmg_name: "Slat-Blood-0.9.0-arm64.dmg",
+            dmg_url: "https://example.com/Slat-Blood-0.9.0-arm64.dmg",
+            sha256_url: "https://example.com/Slat-Blood-0.9.0-arm64.dmg.sha256",
             dmg_size_bytes: 2048u64,
             notes: "New release",
         })))
