@@ -22,4 +22,4 @@ ditto "target/release/Slat Blood.app" "/Applications/Slat Blood.app"
 
 ## Benchmarks
 
-`./benchmarks/run-all.sh` compares this build with the Rust app. It looks for a Rust checkout at `../slat`, or at `SLAT_RUST_DIR`. That checkout needs the `slat-bench` crate, which is on the `feat/blood-rewrite` branch. Latest results are in [benchmarks/REPORT.md](benchmarks/REPORT.md).
+`./benchmarks/run-all.sh` compares this build with the Rust app. It looks for a Rust checkout at `../slat`, or at `SLAT_RUST_DIR`. Latest results are in [benchmarks/REPORT.md](benchmarks/REPORT.md).

@@ -15,7 +15,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUST_DIR="${SLAT_RUST_DIR:-$ROOT_DIR/../slat}"
 if [[ ! -f "$RUST_DIR/crates/slat-bench/Cargo.toml" ]]; then
   echo "error: no Rust Slat checkout with crates/slat-bench at $RUST_DIR" >&2
-  echo "       set SLAT_RUST_DIR to a checkout of xchrisbailey/slat on feat/blood-rewrite" >&2
+  echo "       set SLAT_RUST_DIR to an up-to-date checkout of xchrisbailey/slat" >&2
   exit 1
 fi
 RUST_DIR="$(cd "$RUST_DIR" && pwd)"
