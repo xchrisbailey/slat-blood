@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Populate local CEF 158.0.7 C-API headers cache and link `blood/pkg/slat_engine/native/cef_include`.
+# Populate local CEF 158.0.7 C-API headers cache and link `pkg/slat_engine/native/cef_include`.
 #
 # Resolution order for `~/Library/Caches/slat/cef-headers/158.0.7/include`:
 #   1. Reuse existing populated cache.
@@ -18,7 +18,7 @@ CEF_TARBALL_SHA1="065a3f6ef3b792f634a000043e66904435a40b9f"
 
 CACHE_DIR="$HOME/Library/Caches/slat/cef-headers/$CEF_VERSION"
 CACHE_INCLUDE="$CACHE_DIR/include"
-NATIVE_DIR="$ROOT_DIR/blood/pkg/slat_engine/native"
+NATIVE_DIR="$ROOT_DIR/pkg/slat_engine/native"
 LINK_PATH="$NATIVE_DIR/cef_include"
 
 is_valid_cef_include() {

@@ -138,7 +138,7 @@ pub layer SlatMacPlatformFake(config: FakeMacConfig): SlatMacPlatform {
     fn spawn_update_swap(_script: str, _pid_s: str, _target: str, _staged: str, _backup: str) -> bool { true }
 }
 
-/// Resolves the bundled fonts directory (`Resources/fonts` or workspace `crates/slat-app/assets/fonts`)
+/// Resolves the bundled fonts directory (`Resources/fonts` or workspace `assets/fonts`)
 /// and registers Slat's SIL OFL font families via CoreText.
 pub fn register_bundled_fonts() -> i32 needs { SlatMacPlatform, std.sys.Fs } {
     let candidates: Vec<str> = []
@@ -148,9 +148,7 @@ pub fn register_bundled_fonts() -> i32 needs { SlatMacPlatform, std.sys.Fs } {
             candidates.push("${exe_dir}/fonts")
         }
     }
-    candidates.push("crates/slat-app/assets/fonts")
-    candidates.push("../crates/slat-app/assets/fonts")
-    candidates.push("../../crates/slat-app/assets/fonts")
+    candidates.push("assets/fonts")
     for cand in candidates {
         let ok: bool = try { std.sys.Fs.exists(cand)? } catch { std.sys.IoError { .. } => false }
         if ok {
@@ -172,9 +170,7 @@ pub fn install_bundled_app_icon() -> bool needs { SlatMacPlatform, std.sys.Fs } 
             candidates.push("${exe_dir}/AppIcon.icns")
         }
     }
-    candidates.push("crates/slat-app/assets/icons/AppIcon.icns")
-    candidates.push("../crates/slat-app/assets/icons/AppIcon.icns")
-    candidates.push("../../crates/slat-app/assets/icons/AppIcon.icns")
+    candidates.push("assets/icons/AppIcon.icns")
     for cand in candidates {
         let ok: bool = try { std.sys.Fs.exists(cand)? } catch { std.sys.IoError { .. } => false }
         if ok && SlatMacPlatform.set_app_icon(cand) {

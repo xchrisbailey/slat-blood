@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Smoke-test the nested Slat Engine.app inside a packaged Slat.app bundle.
+"""Smoke-test the nested Slat Engine Blood.app inside a packaged Slat Blood.app bundle.
 
-Spawns Slat Engine.app with only --socket and --profile-dir (no CEF path override flags),
+Spawns the engine with only --socket and --profile-dir (no CEF path override flags),
 connects over AF_UNIX NDJSON, loads a data: page, verifies ready + page title completion,
 and confirms zero GPU/Network subprocess crash messages on stderr.
 """

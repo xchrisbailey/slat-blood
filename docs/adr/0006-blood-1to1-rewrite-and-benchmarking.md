@@ -35,3 +35,9 @@ Slat is a ~42.3k LOC Rust + `anomalyco/rune` + CEF 158 macOS daily-driver browse
 - Both implementations evolve side-by-side in one repository with verifiable protocol, database, and UI parity.
 - All unsafe/FFI code in Blood is isolated to explicit `package.blood` `ffi` blocks and narrow C23/ObjC shims, keeping domain, privacy, IPC framing, Deadbolt, UI state, and verification suites pure Blood.
 - Benchmark results are reproducible on any Apple Silicon Mac via `./benchmarks/run-all.sh`.
+
+## Amendment (2026-12-31): separate repository
+
+The port moved out of `xchrisbailey/slat` into its own repository, `xchrisbailey/slat-blood`, with its history. This replaces decision 1 and the first consequence above: `blood/` is now the repository root, and the fonts and app icon are copied into `assets/` instead of being shared with `crates/`.
+
+The apps still share the config format, database schema, IPC protocol and pinned CEF framework. The updater now reads only `slat-blood` releases and accepts only `Slat Blood.app`, because following Slat's feed could replace this app with the Rust one.

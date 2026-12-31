@@ -1,18 +1,13 @@
 /target
 /dist
+/.blood/
+/pkg/slat_engine/native/cef_include/
 .DS_Store
+__pycache__/
 *.db
 *.db-shm
 *.db-wal
-.tear-failures/
-Slat Engine.app/
-Slat.app/
 *.dat
 *.bdat
 Slat Engine Blood.app/
 Slat Blood.app/
-blood/.blood/
-blood/target/
-blood/pkg/slat_engine/native/cef_include/
-site/public/
-site/.marrow/

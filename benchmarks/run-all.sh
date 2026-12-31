@@ -11,7 +11,24 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT_DIR"
+# Rust Slat lives in its own repository; Tier comparisons need a checkout of it.
+RUST_DIR="${SLAT_RUST_DIR:-$ROOT_DIR/../slat}"
+if [[ ! -f "$RUST_DIR/crates/slat-bench/Cargo.toml" ]]; then
+  echo "error: no Rust Slat checkout with crates/slat-bench at $RUST_DIR" >&2
+  echo "       set SLAT_RUST_DIR to a checkout of xchrisbailey/slat on feat/blood-rewrite" >&2
+  exit 1
+fi
+RUST_DIR="$(cd "$RUST_DIR" && pwd)"
+
+# The incremental probes append to source files and restore them with git checkout, which would
+# discard uncommitted edits.
+for repo in "$ROOT_DIR" "$RUST_DIR"; do
+  if [[ -n "$(git -C "$repo" status --porcelain --untracked-files=no)" ]]; then
+    echo "error: $repo has uncommitted changes; commit or stash them first" >&2
+    exit 1
+  fi
+done
+cd "$RUST_DIR"
 
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 RESULTS_DIR="$ROOT_DIR/benchmarks/results"
@@ -29,9 +46,7 @@ INCR_TOUCHED_FILES=()
 restore_touched_files() {
   local f
   for f in "${INCR_TOUCHED_FILES[@]}"; do
-    if [[ -f "$f" ]]; then
-      git -C "$ROOT_DIR" checkout -- "$f" 2>/dev/null || true
-    fi
+    revert_probe "$f" 2>/dev/null || true
   done
   INCR_TOUCHED_FILES=()
 }
@@ -116,16 +131,23 @@ print(total)
 PY
 }
 
+probe_repo() {
+  case "$1" in
+    crates/*) echo "$RUST_DIR" ;;
+    *) echo "$ROOT_DIR" ;;
+  esac
+}
+
 touch_probe() {
   local rel_path="$1"
   local marker="$2"
   INCR_TOUCHED_FILES+=("$rel_path")
-  printf '\n// %s\n' "$marker" >> "$ROOT_DIR/$rel_path"
+  printf '\n// %s\n' "$marker" >> "$(probe_repo "$rel_path")/$rel_path"
 }
 
 revert_probe() {
   local rel_path="$1"
-  git -C "$ROOT_DIR" checkout -- "$rel_path"
+  git -C "$(probe_repo "$rel_path")" checkout -- "$rel_path"
 }
 
 # ============================================================================
@@ -156,7 +178,7 @@ COLD_BLOOD_OUT="$TMP_DIR/cold-blood-out"
 mkdir -p "$COLD_BLOOD_DB" "$COLD_BLOOD_OUT"
 t0_bc="$(now_ns)"
 (
-  cd "$ROOT_DIR/blood"
+  cd "$ROOT_DIR"
   BLOOD_CPU=native blood --db "$COLD_BLOOD_DB" build slat_app.main --opt 3 --lto thin -o "$COLD_BLOOD_OUT/slat-app"
   BLOOD_CPU=native blood --db "$COLD_BLOOD_DB" build slat_engine.main --opt 3 --lto thin -o "$COLD_BLOOD_OUT/slat-engine"
   BLOOD_CPU=native blood --db "$COLD_BLOOD_DB" build slat_engine.helper.main --opt 3 --lto thin -o "$COLD_BLOOD_OUT/slat-engine-helper"
@@ -172,7 +194,7 @@ cargo check --workspace >/dev/null 2>&1
 cargo test --workspace --no-run >/dev/null 2>&1
 cargo build -p slat-core -p slat-app -p slat-engine >/dev/null 2>&1
 (
-  cd "$ROOT_DIR/blood"
+  cd "$ROOT_DIR"
   blood check >/dev/null 2>&1
   blood test >/dev/null 2>&1
   blood build slat_app.main -o "$TMP_DIR/blood-dev-app" >/dev/null 2>&1
@@ -203,7 +225,7 @@ measure_incr_blood() {
   local t0 t1
   t0="$(now_ns)"
   (
-    cd "$ROOT_DIR/blood"
+    cd "$ROOT_DIR"
     case "$op" in
       check) blood check >/dev/null 2>&1 ;;
       test)  blood test "$pkg" >/dev/null 2>&1 ;;
@@ -226,29 +248,29 @@ INCR_R_CORE_CHECK="$(measure_incr_rust slat-core crates/slat-core/src/lib.rs che
 INCR_R_CORE_TEST="$(measure_incr_rust slat-core crates/slat-core/src/lib.rs test)"
 INCR_R_CORE_BUILD="$(measure_incr_rust slat-core crates/slat-core/src/lib.rs build)"
 
-INCR_B_CORE_CHECK="$(measure_incr_blood slat_core blood/pkg/slat_core/src/slat_core.blood check)"
-INCR_B_CORE_TEST="$(measure_incr_blood slat_core blood/pkg/slat_core/src/slat_core.blood test)"
-INCR_B_CORE_BUILD="$(measure_incr_blood slat_core blood/pkg/slat_core/src/slat_core.blood build slat_app.main)"
+INCR_B_CORE_CHECK="$(measure_incr_blood slat_core pkg/slat_core/src/slat_core.blood check)"
+INCR_B_CORE_TEST="$(measure_incr_blood slat_core pkg/slat_core/src/slat_core.blood test)"
+INCR_B_CORE_BUILD="$(measure_incr_blood slat_core pkg/slat_core/src/slat_core.blood build slat_app.main)"
 
 INCR_R_APP_CHECK="$(measure_incr_rust slat-app crates/slat-app/src/lib.rs check)"
 INCR_R_APP_TEST="$(measure_incr_rust slat-app crates/slat-app/src/lib.rs test)"
 INCR_R_APP_BUILD="$(measure_incr_rust slat-app crates/slat-app/src/lib.rs build)"
 
-INCR_B_APP_CHECK="$(measure_incr_blood slat_app blood/pkg/slat_app/src/slat_app.blood check)"
-INCR_B_APP_TEST="$(measure_incr_blood slat_app blood/pkg/slat_app/src/slat_app.blood test)"
-INCR_B_APP_BUILD="$(measure_incr_blood slat_app blood/pkg/slat_app/src/slat_app.blood build slat_app.main)"
+INCR_B_APP_CHECK="$(measure_incr_blood slat_app pkg/slat_app/src/slat_app.blood check)"
+INCR_B_APP_TEST="$(measure_incr_blood slat_app pkg/slat_app/src/slat_app.blood test)"
+INCR_B_APP_BUILD="$(measure_incr_blood slat_app pkg/slat_app/src/slat_app.blood build slat_app.main)"
 
 INCR_R_ENG_CHECK="$(measure_incr_rust slat-engine crates/slat-engine/src/lib.rs check)"
 INCR_R_ENG_TEST="$(measure_incr_rust slat-engine crates/slat-engine/src/lib.rs test)"
 INCR_R_ENG_BUILD="$(measure_incr_rust slat-engine crates/slat-engine/src/lib.rs build)"
 
-INCR_B_ENG_CHECK="$(measure_incr_blood slat_engine blood/pkg/slat_engine/src/slat_engine.blood check)"
-INCR_B_ENG_TEST="$(measure_incr_blood slat_engine blood/pkg/slat_engine/src/slat_engine.blood test)"
-INCR_B_ENG_BUILD="$(measure_incr_blood slat_engine blood/pkg/slat_engine/src/slat_engine.blood build slat_engine.main)"
+INCR_B_ENG_CHECK="$(measure_incr_blood slat_engine pkg/slat_engine/src/slat_engine.blood check)"
+INCR_B_ENG_TEST="$(measure_incr_blood slat_engine pkg/slat_engine/src/slat_engine.blood test)"
+INCR_B_ENG_BUILD="$(measure_incr_blood slat_engine pkg/slat_engine/src/slat_engine.blood build slat_engine.main)"
 
 # 1c. Build release bundles & binaries (all 3 configurations)
 echo "==> [Tier 1] Building release Slat.app (Rust --release)"
-SLAT_BUILD_PROFILE=release SLAT_REBUILD_ENGINE=1 "$ROOT_DIR/scripts/build-app-bundle.sh" >/dev/null
+SLAT_BUILD_PROFILE=release SLAT_REBUILD_ENGINE=1 "$RUST_DIR/scripts/build-app-bundle.sh" >/dev/null
 cargo build --release -p slat-bench >/dev/null
 
 echo "==> [Tier 1] Building Rust --release (checked+native) binaries"
@@ -263,18 +285,18 @@ BLOOD_BENCH_BIN="$TMP_DIR/blood-slat-bench"
 BLOOD_ENG_OPT_BIN="$TMP_DIR/blood-slat-engine-opt3"
 BLOOD_HLP_OPT_BIN="$TMP_DIR/blood-slat-engine-helper-opt3"
 (
-  cd "$ROOT_DIR/blood"
+  cd "$ROOT_DIR"
   BLOOD_CPU=native blood build slat_bench.main --opt 3 --lto thin -o "$BLOOD_BENCH_BIN" >/dev/null
   BLOOD_CPU=native blood build slat_engine.main --opt 3 --lto thin -o "$BLOOD_ENG_OPT_BIN" >/dev/null
   BLOOD_CPU=native blood build slat_engine.helper.main --opt 3 --lto thin -o "$BLOOD_HLP_OPT_BIN" >/dev/null
 )
 
-RUST_APP_BUNDLE="$ROOT_DIR/target/release/Slat.app"
-BLOOD_APP_BUNDLE="$ROOT_DIR/blood/target/release/Slat Blood.app"
+RUST_APP_BUNDLE="$RUST_DIR/target/release/Slat.app"
+BLOOD_APP_BUNDLE="$ROOT_DIR/target/release/Slat Blood.app"
 RUST_APP_BIN="$RUST_APP_BUNDLE/Contents/MacOS/slat-app"
 RUST_ENG_BIN="$RUST_APP_BUNDLE/Contents/Resources/Slat Engine.app/Contents/MacOS/slat-engine"
-RUST_HLP_BIN="$ROOT_DIR/target/release/slat-engine-helper"
-RUST_BENCH_BIN="$ROOT_DIR/target/release/slat-bench"
+RUST_HLP_BIN="$RUST_DIR/target/release/slat-engine-helper"
+RUST_BENCH_BIN="$RUST_DIR/target/release/slat-bench"
 
 RUST_CHK_APP_BIN="$RUST_CHK_TARGET/release/slat-app"
 RUST_CHK_ENG_BIN="$RUST_CHK_TARGET/release/slat-engine"
@@ -319,15 +341,15 @@ BLOOD_BUNDLE_NO_CEF="$((BLOOD_BUNDLE_TOTAL - BLOOD_CEF_SIZE))"
 echo "==> [Tier 1] Measuring verification suite wall times"
 VER_R_UNIT="$(measure_cmd_sec cargo test --workspace)"
 VER_R_SMOKE="$(measure_cmd_sec cargo run -p slat-app -- --smoke)"
-VER_R_MODEL="$(measure_cmd_sec "$ROOT_DIR/scripts/tear.sh")"
+VER_R_MODEL="$(measure_cmd_sec "$RUST_DIR/scripts/tear.sh")"
 
-t0_vbu="$(now_ns)"; (cd "$ROOT_DIR/blood" && blood test >/dev/null 2>&1); t1_vbu="$(now_ns)"
+t0_vbu="$(now_ns)"; (cd "$ROOT_DIR" && blood test >/dev/null 2>&1); t1_vbu="$(now_ns)"
 VER_B_UNIT="$(elapsed_sec "$t0_vbu" "$t1_vbu")"
 
-t0_vbs="$(now_ns)"; (cd "$ROOT_DIR/blood" && blood run slat_app.main -- --smoke >/dev/null 2>&1); t1_vbs="$(now_ns)"
+t0_vbs="$(now_ns)"; (cd "$ROOT_DIR" && blood run slat_app.main -- --smoke >/dev/null 2>&1); t1_vbs="$(now_ns)"
 VER_B_SMOKE="$(elapsed_sec "$t0_vbs" "$t1_vbs")"
 
-t0_vbm="$(now_ns)"; (cd "$ROOT_DIR/blood" && blood test slat_verify --seeds 100 >/dev/null 2>&1); t1_vbm="$(now_ns)"
+t0_vbm="$(now_ns)"; (cd "$ROOT_DIR" && blood test slat_verify --seeds 100 >/dev/null 2>&1); t1_vbm="$(now_ns)"
 VER_B_MODEL="$(elapsed_sec "$t0_vbm" "$t1_vbm")"
 
 echo "    Unit tests:   Rust=${VER_R_UNIT}s  Blood=${VER_B_UNIT}s"

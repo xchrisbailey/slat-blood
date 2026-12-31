@@ -22,18 +22,18 @@ for arg in "$@"; do
 done
 
 APP_NAME="Slat Blood.app"
-OUT_DIR="${SLAT_APP_BUNDLE_OUT:-$ROOT_DIR/blood/target/$PROFILE}"
+OUT_DIR="${SLAT_APP_BUNDLE_OUT:-$ROOT_DIR/target/$PROFILE}"
 APP_DIR="$OUT_DIR/$APP_NAME"
 REBUILD_ENGINE="${SLAT_REBUILD_ENGINE:-0}"
 BUNDLE_ID="dev.slat.browser.blood"
-ICON_SRC="$ROOT_DIR/crates/slat-app/assets/icons/AppIcon.icns"
-FONTS_SRC="$ROOT_DIR/crates/slat-app/assets/fonts"
+ICON_SRC="$ROOT_DIR/assets/icons/AppIcon.icns"
+FONTS_SRC="$ROOT_DIR/assets/fonts"
 ENTITLEMENTS="$ROOT_DIR/scripts/entitlements/app.plist"
 
 # shellcheck source=lib/codesign.sh
 source "$ROOT_DIR/scripts/lib/codesign.sh"
 
-VERSION="$(awk -F'"' '/version:/ { print $2; exit }' "$ROOT_DIR/blood/pkg/slat_app/package.blood")"
+VERSION="$(awk -F'"' '/version:/ { print $2; exit }' "$ROOT_DIR/pkg/slat_app/package.blood")"
 if [[ -z "$VERSION" ]]; then
   VERSION="0.1.1"
 fi
@@ -50,7 +50,7 @@ if [[ "$PROFILE" == "release" ]]; then
 fi
 
 (
-  cd "$ROOT_DIR/blood"
+  cd "$ROOT_DIR"
   if [[ "$PROFILE" == "release" ]]; then
     BLOOD_CPU="${BLOOD_CPU:-native}" blood build slat_app.main "${BLOOD_FLAGS[@]}" -o "$APP_BIN"
   else

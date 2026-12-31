@@ -7,7 +7,6 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BLOOD_DIR="$ROOT_DIR/blood"
 
 if ! command -v blood >/dev/null 2>&1; then
   echo "error: 'blood' CLI not found on PATH." >&2
@@ -27,7 +26,7 @@ for arg in "$@"; do
   esac
 done
 
-cd "$BLOOD_DIR"
+cd "$ROOT_DIR"
 
 if [[ -x "$ROOT_DIR/scripts/prepare-cef-headers.sh" ]]; then
   echo "==> prepare-cef-headers.sh"
@@ -35,7 +34,7 @@ if [[ -x "$ROOT_DIR/scripts/prepare-cef-headers.sh" ]]; then
 fi
 
 if [[ "$VERIFY_BUGS" -eq 1 ]]; then
-  if [[ -f "$BLOOD_DIR/pkg/slat_verify/src/planted_bugs.blood" || -f "$BLOOD_DIR/pkg/slat_verify/planted_bugs.blood" ]]; then
+  if [[ -f "$ROOT_DIR/pkg/slat_verify/src/planted_bugs.blood" || -f "$ROOT_DIR/pkg/slat_verify/planted_bugs.blood" ]]; then
     echo "==> blood run slat_verify.main (verify_bugs)"
     blood run slat_verify.main
   else
@@ -57,7 +56,7 @@ blood test
 echo "==> blood test slat_verify --seeds 100"
 blood test slat_verify --seeds 100
 
-if [[ -f "$BLOOD_DIR/pkg/slat_app/src/smoke.blood" || -f "$BLOOD_DIR/pkg/slat_app/smoke.blood" ]]; then
+if [[ -f "$ROOT_DIR/pkg/slat_app/src/smoke.blood" || -f "$ROOT_DIR/pkg/slat_app/smoke.blood" ]]; then
   echo "==> blood run slat_app.main -- --smoke"
   blood run slat_app.main -- --smoke
 fi

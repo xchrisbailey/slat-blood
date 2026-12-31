@@ -7,11 +7,11 @@ cd "$ROOT_DIR"
 
 PROFILE="${SLAT_BUILD_PROFILE:-debug}"
 APP_NAME="Slat Engine Blood.app"
-OUT_DIR="${SLAT_ENGINE_BUNDLE_OUT:-$ROOT_DIR/blood/target/$PROFILE}"
+OUT_DIR="${SLAT_ENGINE_BUNDLE_OUT:-$ROOT_DIR/target/$PROFILE}"
 APP_DIR="$OUT_DIR/$APP_NAME"
 VERSION="158.0.7"
 BUNDLE_ID="dev.slat.engine.blood"
-ICON_SRC="$ROOT_DIR/crates/slat-app/assets/icons/AppIcon.icns"
+ICON_SRC="$ROOT_DIR/assets/icons/AppIcon.icns"
 
 RELEASE_ENV="$ROOT_DIR/scripts/cef-release.env"
 ENTITLEMENTS="$ROOT_DIR/scripts/entitlements/engine.plist"
@@ -136,7 +136,7 @@ if [[ "$PROFILE" == "release" ]]; then
 fi
 
 (
-  cd "$ROOT_DIR/blood"
+  cd "$ROOT_DIR"
   blood build slat_engine.main "${BLOOD_FLAGS[@]}" -o "$MAIN_BIN"
   blood build slat_engine.helper.main "${BLOOD_FLAGS[@]}" -o "$HELPER_BIN"
 )

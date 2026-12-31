@@ -276,18 +276,9 @@ pub fn locate_engine_binary() -> Option<str> needs { std.sys.Env, std.sys.Fs, Sl
             candidates.push("${dir}/slat-engine")
         }
     }
-    candidates.push("blood/target/release/Slat Engine Blood.app/Contents/MacOS/slat-engine")
-    candidates.push("blood/target/debug/Slat Engine Blood.app/Contents/MacOS/slat-engine")
     candidates.push("target/release/Slat Engine Blood.app/Contents/MacOS/slat-engine")
     candidates.push("target/debug/Slat Engine Blood.app/Contents/MacOS/slat-engine")
-    candidates.push("blood/target/Slat Engine Blood.app/Contents/MacOS/slat-engine-blood")
     candidates.push("target/Slat Engine Blood.app/Contents/MacOS/slat-engine-blood")
-    candidates.push("target/release/Slat Engine.app/Contents/MacOS/slat-engine")
-    candidates.push("target/debug/Slat Engine.app/Contents/MacOS/slat-engine")
-    candidates.push("../target/release/Slat Engine.app/Contents/MacOS/slat-engine")
-    candidates.push("../target/debug/Slat Engine.app/Contents/MacOS/slat-engine")
-    candidates.push("../../target/release/Slat Engine.app/Contents/MacOS/slat-engine")
-    candidates.push("../../target/debug/Slat Engine.app/Contents/MacOS/slat-engine")
     for cand in candidates {
         let ok: bool = try { std.sys.Fs.exists(cand)? } catch { std.sys.IoError { .. } => false }
         if ok {
