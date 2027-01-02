@@ -167,7 +167,7 @@ pub fn run_tier4(
 ) -> Result<Vec<BenchEntry>, str>
     needs {
         std.sys.Clock, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Process,
-        std.tasks.Tasks, slat_ipc.SlatMachSys, slat_ipc.SlatIpcFdSys,
+        std.tasks.Tasks, slat_ipc.SlatMachSys, std.os.Libc, slat_ipc.SlatIpcFdSys,
         slat_app.SlatMacSys,
     }
 {

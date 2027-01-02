@@ -503,7 +503,7 @@ priv fn run_fake_sidecar_peer(
     sock_path: str,
     gen_idx: u64,
     shared: view std.sync.Shared<std.sync.Mutex<LivePeerState>>,
-) needs { std.sys.Unix, std.sys.Net, slat_ipc.SlatIpcFdSys } {
+) needs { std.sys.Unix, std.sys.Net, std.os.Libc, slat_ipc.SlatIpcFdSys } {
     let conn: Option<(slat_ipc.IpcReader, slat_ipc.IpcWriter)> = try {
         .Some(slat_ipc.connect(sock_path)?)
     } catch {
@@ -659,7 +659,7 @@ pub fn run_engine_ipc_trial(
 ) -> Option<str>
     needs {
         std.sys.Fs, std.sys.Unix, std.sys.Net, std.tasks.Tasks,
-        slat_ipc.SlatIpcFdSys,
+        std.os.Libc, slat_ipc.SlatIpcFdSys,
     }
 {
     let dir = try {
@@ -1037,7 +1037,7 @@ pub fn run_engine_ipc_campaign(
 ) -> verify.Proof<()>
     needs {
         std.sys.Fs, std.sys.Unix, std.sys.Net, std.tasks.Tasks,
-        slat_ipc.SlatIpcFdSys,
+        std.os.Libc, slat_ipc.SlatIpcFdSys,
     }
 {
     verify.check(verify.TrialOptions {

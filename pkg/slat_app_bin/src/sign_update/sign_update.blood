@@ -1,0 +1,8 @@
+namespace slat_app_bin.sign_update
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        bsparkle.cli.run_cli(args.view_of())
+    }
+}

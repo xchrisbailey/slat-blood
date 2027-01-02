@@ -1,7 +1,6 @@
 Package {
     name: "slat_app"
     version: "0.1.1"
-    entry: "slat_app.main"
     deps: [
         Dep { name: "slat_core", allow_ffi: true }
         Dep { name: "slat_ipc", allow_ffi: true }
@@ -12,6 +11,14 @@ Package {
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "color", source: .Blood }
         Dep { name: "fuzzy", source: .Blood }
+        Dep {
+            name: "bsparkle"
+            source: .Git { url: "https://github.com/xchrisbailey/bsparkle.git", tag: "v0.1.2" }
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+            allow_ffi: true
+        }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
     ]
     ffi: .Some { value: Ffi {
         symbols: ["slat_mac_*"]

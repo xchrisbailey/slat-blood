@@ -1,0 +1,12 @@
+namespace slat_engine_bin
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+        slat_engine.SlatCefSys,
+        std.os.Libc, slat_ipc.SlatIpcFdSys,
+    } {
+        slat_engine.run_engine_main()
+    }
+}

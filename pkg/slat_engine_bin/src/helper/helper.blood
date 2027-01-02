@@ -1,4 +1,4 @@
-namespace slat_engine.helper
+namespace slat_engine_bin.helper
 
 /// Minimal macOS CEF 158 subprocess helper (`slat-engine-helper`).
 ///

@@ -1,0 +1,10 @@
+Package {
+    name: "slat_engine_bin"
+    version: "0.1.1"
+    entry: "slat_engine_bin.main"
+    ffi: .Some { value: Ffi {} }
+    deps: [
+        Dep { name: "slat_engine", allow_ffi: true }
+        Dep { name: "slat_ipc", allow_ffi: true }
+    ]
+}

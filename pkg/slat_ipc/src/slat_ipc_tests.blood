@@ -385,7 +385,7 @@ test "default_socket_path uses pid and caches dir" {
 }
 
 test "bidirectional unix ndjson and clean eof" {
-    provide { std.sys.Host, SlatIpcFdSys, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, SlatIpcFdSys, std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.new_in("/tmp", "si")?
         defer std.r#test.TempDir.close(move dir)?
         let sock_path = dir.join("n/e.sock")?
@@ -472,7 +472,7 @@ test "bidirectional unix ndjson and clean eof" {
 }
 
 test "enforces max line cap on reader and writer" {
-    provide { std.sys.Host, SlatIpcFdSys, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, SlatIpcFdSys, std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.new_in("/tmp", "sc")?
         defer std.r#test.TempDir.close(move dir)?
         let sock_path = dir.join("c.sock")?
@@ -514,7 +514,7 @@ test "enforces max line cap on reader and writer" {
 }
 
 test "truncated frame at eof returns error" {
-    provide { std.sys.Host, SlatIpcFdSys, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, SlatIpcFdSys, std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.new_in("/tmp", "st")?
         defer std.r#test.TempDir.close(move dir)?
         let sock_path = dir.join("t.sock")?
@@ -840,7 +840,7 @@ test "decode handles reordered keys, escapes, unknown fields, and rejects malfor
 }
 
 test "fast-path stack encoding, pipelined frames, blank lines, and cooperative cancel" {
-    provide { std.sys.Host, SlatIpcFdSys, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, SlatIpcFdSys, std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.new_in("/tmp", "sf")?
         defer std.r#test.TempDir.close(move dir)?
         let sock_path = dir.join("fast.sock")?

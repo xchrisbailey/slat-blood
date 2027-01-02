@@ -413,7 +413,7 @@ pub fn draw_space_sidebar(
                         }
                     }
 
-                    if app.update_state is .Available(rel) {
+                    if app.update_state is .Available { release: rel } {
                         let upd_st = v.style(ui.Style {
                             bg: .Some(pal.accent_soft),
                             border_w: 1.0f32,
@@ -749,9 +749,10 @@ priv fn draw_space_sidebar_collapsed(
                 justify: .Center,
                 style: if app.settings.open { icon_btn_active_st } else { icon_btn_st },
             }) { mut v =>
-                v.text("s", "···", compact_muted)
+                draw_settings_gear(mut v, pal, app.settings.open)
             }
             v.on_click(.ToggleSettings)
+            v.describe_click_label("Settings (⌘,)")
         }
     }
 }

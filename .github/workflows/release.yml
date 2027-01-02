@@ -1,0 +1,142 @@
+name: Release Slat Blood
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this version to GitHub Releases and the bsparkle feed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slat-blood-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main' && github.repository == 'xchrisbailey/slat-blood'
+    runs-on: macos-15
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      SLAT_CEF_REQUIRE_PINNED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release configuration
+        id: version
+        env:
+          HAS_CERT: ${{ secrets.CSC_LINK != '' && secrets.CSC_KEY_PASSWORD != '' }}
+          HAS_NOTARY: ${{ secrets.APPLE_API_KEY_P8 != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
+          HAS_SIGNER: ${{ secrets.BSPARKLE_PRIVATE_KEY != '' }}
+        run: |
+          if [[ "$HAS_CERT" != true || "$HAS_NOTARY" != true || "$HAS_SIGNER" != true ]]; then
+            echo "::error::Missing release credentials. See README: Signed updates."
+            exit 1
+          fi
+          version=$(awk -F'"' '/version:/ {print $2; exit}' pkg/slat_app/package.blood)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fx "pub const VERSION: str = \"$version\"" pkg/slat_core/src/slat_core.blood
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install pinned Blood compiler
+        run: |
+          version=0.0.30
+          grep -F "toolchain: \"$version\"" workspace.blood
+          archive="blood-$version-macos-arm64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v$version/$archive" -o "$archive"
+          echo "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed  $archive" | shasum -a 256 -c -
+          mkdir compiler
+          tar -xzf "$archive" -C compiler
+          echo "$RUNNER_TEMP/compiler" >> "$GITHUB_PATH"
+          command -v zstd || brew install zstd
+
+      - name: Test and build the manifest signer
+        run: |
+          blood pkg fetch
+          ./scripts/blood-verify.sh
+          mkdir -p target
+          blood build slat_app_bin.sign_update.main -o target/sign-update
+
+      - name: Import Developer ID into an ephemeral keychain
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/slat.keychain-db"
+          password=$(uuidgen)
+          printf '%s' "$CSC_LINK" | base64 -D > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application: .*[(]5U2B7W5F39[)]/ {print $2; exit}')
+          [[ -n "$identity" ]]
+          echo "SLAT_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Sign and smoke-test the packaged browser
+        run: |
+          make build
+          app="target/release/Slat Blood.app"
+          "$app/Contents/MacOS/slat-app" --smoke
+          python3 scripts/verify-packaged-engine.py "$app"
+
+      - name: Notarize and staple Slat Blood
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          umask 077
+          app="target/release/Slat Blood.app"
+          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/notary.p8"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/notary.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notary.zip" --wait \
+            --key "$RUNNER_TEMP/notary.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER"
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose "$app"
+
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/slat.keychain-db" || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/notary.p8"
+
+      - name: Package and verify the signed update
+        env:
+          BSPARKLE_PRIVATE_KEY: ${{ secrets.BSPARKLE_PRIVATE_KEY }}
+        run: bash scripts/package-update.sh "${{ steps.version.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slat-blood-update
+          path: target/update/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: package
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: slat-blood-update
+      - name: Publish the verified ZIP and signed manifest together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --generate-notes --latest \
+            "Slat-Blood-$VERSION-arm64.zip" update.json

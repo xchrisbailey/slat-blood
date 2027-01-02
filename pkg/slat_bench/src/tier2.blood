@@ -24,7 +24,7 @@ priv fn make_space(count: u64) -> slat_core.SpaceState {
 pub fn run_tier2(corpus_path: str) -> Result<Vec<BenchEntry>, str>
     needs {
         std.sys.Clock, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Process,
-        std.tasks.Tasks, slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, slat_ipc.SlatIpcFdSys,
+        std.tasks.Tasks, slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, std.os.Libc, slat_ipc.SlatIpcFdSys,
     }
 {
     let out: Vec<BenchEntry> = []
@@ -600,7 +600,7 @@ priv fn bench_privacy(corpus_path: str, mut out: Vec<BenchEntry>) -> Result<(), 
 priv fn bench_ipc(mut out: Vec<BenchEntry>) -> Result<(), str>
     needs {
         std.sys.Clock, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Process,
-        std.tasks.Tasks, slat_ipc.SlatMachSys, slat_ipc.SlatIpcFdSys,
+        std.tasks.Tasks, slat_ipc.SlatMachSys, std.os.Libc, slat_ipc.SlatIpcFdSys,
     }
 {
     let s1 = slat_core.SlatId.new(42u64)

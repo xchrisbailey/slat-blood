@@ -1,0 +1,35 @@
+namespace slat_app_bin
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+        bsparkle.Live,
+        tls.Unaudited,
+        ui.WindowHost,
+        ui.MacUnsafeHost,
+        slat_core.SlatSqliteSys,
+        slat_ipc.SlatMachSys,
+        std.os.Libc, slat_ipc.SlatIpcFdSys,
+        slat_app.SlatMacSys,
+        slat_app.SlatMacPlatformLive,
+    } {
+        if bsparkle.maybe_run_apply_helper() is .Some(code) { return code }
+        let args = std.os.args()
+        for a in args {
+            if a == "--smoke" {
+                return slat_app.run_smoke()
+            }
+            if a == "--interop-check" {
+                return slat_app.run_interop_check()
+            }
+        }
+        let config = match slat_core.Config.default_path() {
+            .Some(p) => slat_core.Config.load_or_default(p)
+            .None => slat_core.Config.default()
+        }
+        bsparkle.with_client(slat_app.update_config(config.auto_check_updates)) { updates =>
+            slat_app.run_live_app(config, updates)
+        }
+    }
+}

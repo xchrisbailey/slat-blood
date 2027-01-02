@@ -515,6 +515,10 @@ test "ui: interactive click on layout mode pill toggles Strip to Tile via input_
         assert app.workspace.active_space_view().layout_mode == .Strip
         let _ = step_slat_outline(app, mut shell, outline, mut w)
 
+        let settings = ui.key("root").child("shell-top").child("space-rail-wrap")
+            .child("space-rail").child("right-pills").child("settings-pill")
+        let .Some(gear) = w.rect_of(settings.child("gear")) else { assert false; return }
+        assert gear.w == 14.0f32 && gear.h == 14.0f32
         let pill_id = ui.key("root")
             .child("shell-top")
             .child("space-rail-wrap")
@@ -706,5 +710,59 @@ test "live_events: EV_TEXT routes bare printable keys in Normal mode and edits i
         let text_help = ui.engine.HostEvent { kind: ui.engine.EV_TEXT, mods: 2u32, a: 0, b: 63, t_ns: 40u64 }
         assert dispatch_live_host_event(mut app, mut w, text_help)
         assert app.help_open
+    }
+}
+
+test "strip preserves live page width across both edges with two and three Slats" {
+    provide { std.sys.Host, slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, SlatMacSys, SlatMacPlatformFake(FakeMacConfig {}) } {
+        let app = make_test_app()?
+        defer app.close()
+        let w = ui.Scene.open<SlatMsg>(4096u64, INITIAL_WINDOW_W, INITIAL_WINDOW_H)
+        let shell = ui.FakeShell {}
+        let outline = ui.OutlineText {}
+        let gap = app.config.slat_gap.pts()
+        let canvas = ui.key("root").child("shell-top").child("workspace-canvas")
+        for count in 2u64..=3u64 {
+            let _ = app.open_slat("https://example.org/")
+            assert app.workspace.spaces[0].slats.len() == count
+            for i in 0u64..2u64 {
+                app.workspace.spaces[0].slats[i].width_preset = .ThreeQuarter
+                let sid = app.workspace.spaces[0].slats[i].id
+                let _ = app.surface_slots.ensure_slot(sid)
+                let _ = app.surface_slots.record_frame(sid, count, 1200, 800)
+            }
+            app.workspace.spaces[0].strip_scroll_x = INITIAL_WINDOW_W * 0.25f32
+            w.invalidate()
+            let _ = step_slat_outline(app, mut shell, outline, mut w)
+            let (_, rail_top) = app.active_rail_insets(INITIAL_WINDOW_W)
+            let (rects, _) = app.active_layout_rects(INITIAL_WINDOW_W, INITIAL_WINDOW_H - rail_top)
+            for i in 0u64..2u64 {
+                let card = canvas.child("slat-pos").index(i).child("slat-card")
+                let .Some(bounds) = w.rect_of(card) else {
+                    assert false
+                    return
+                }
+                assert bounds.y == rail_top && bounds.y + bounds.h == INITIAL_WINDOW_H
+                if i == 0 {
+                    assert bounds.x == 0.0f32
+                } else {
+                    assert bounds.x + bounds.w == INITIAL_WINDOW_W - gap
+                }
+                let id = card.child("slat-surface").child("iosurf")
+                let .Some(image) = w.rect_of(id) else {
+                    assert false
+                    return
+                }
+                assert image.w >= rects[i].width - 4.0f32
+                assert image.x >= rects[i].x && image.x <= rects[i].x + 2.0f32
+            }
+            assert_zero_layout_lint(w, "panned-strip")
+            app.sync_viewport(INITIAL_WINDOW_W, INITIAL_WINDOW_H, 1.0f32)
+            app.reframe_strip_to_focused()
+            app.workspace.spaces[0].strip_scroll_x = app.target_strip_scroll_x
+            let (focused, _) = app.active_layout_rects(INITIAL_WINDOW_W, INITIAL_WINDOW_H - rail_top)
+            let last = focused[count - 1]
+            assert last.focused && last.x + last.width == INITIAL_WINDOW_W - gap
+        }
     }
 }

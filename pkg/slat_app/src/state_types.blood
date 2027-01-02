@@ -529,7 +529,6 @@ pub fn context_menu_nth_actionable(entries: [ContextMenuEntry], index: u64) -> O
     .None
 }
 
-// `UpdateRelease` and `UpdateState` live in `updater.blood`.
 
 /// Per-Slat binding to one of Blood `pkg/ui`'s external texture slots (`1..=64`).
 @derive(Copy, Eq, Show)

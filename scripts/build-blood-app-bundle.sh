@@ -52,9 +52,9 @@ fi
 (
   cd "$ROOT_DIR"
   if [[ "$PROFILE" == "release" ]]; then
-    BLOOD_CPU="${BLOOD_CPU:-native}" blood build slat_app.main "${BLOOD_FLAGS[@]}" -o "$APP_BIN"
+    BLOOD_CPU="${BLOOD_CPU:-native}" blood build slat_app_bin.main "${BLOOD_FLAGS[@]}" -o "$APP_BIN"
   else
-    blood build slat_app.main -o "$APP_BIN"
+    blood build slat_app_bin.main -o "$APP_BIN"
   fi
 )
 

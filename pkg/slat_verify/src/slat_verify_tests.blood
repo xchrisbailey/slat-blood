@@ -53,7 +53,7 @@ test "engine-ipc-recovery: real AF_UNIX NDJSON multi-generation crash recovery" 
     provide {
         std.sys.Host,
         std.tasks.PoolTasks,
-        slat_ipc.SlatIpcFdSys,
+        std.os.Libc, slat_ipc.SlatIpcFdSys,
     } {
         let proof = run_engine_ipc_campaign(seed + 1u64, 1u64, false)
         proof.assert_ok()

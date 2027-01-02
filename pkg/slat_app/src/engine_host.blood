@@ -492,7 +492,7 @@ priv fn sleep_ms_quiet(ms: u64) -> bool needs { std.tasks.Tasks } {
 /// Background crash-recovery supervisor loop driving `IpcListener`, outbound writer,
 /// inbound reader, and automatic sidecar respawn with Slat state replay.
 pub fn run_engine_supervisor(move args: EngineSupervisorArgs)
-    needs { std.sys.Fs, std.sys.Unix, std.sys.Net, std.tasks.Tasks, slat_ipc.SlatIpcFdSys, SlatMacSys }
+    needs { std.sys.Fs, std.sys.Unix, std.sys.Net, std.tasks.Tasks, std.os.Libc, slat_ipc.SlatIpcFdSys, SlatMacSys }
 {
     match args {
         EngineSupervisorArgs {

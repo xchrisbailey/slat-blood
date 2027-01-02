@@ -415,13 +415,10 @@ pub fn draw_space_rail(
 
                 // Update pill
                 let update_info: Option<(str, bool)> = match app.update_state {
-                    .Available(r) => .Some(("↑ v${r.version}", true))
-                    .Downloading { progress_pct, .. } => match progress_pct {
-                        .Some(pct) => .Some(("Updating ${pct}%", false))
-                        .None => .Some(("Updating…", false))
-                    }
+                    .Available { release: r } => .Some(("↑ v${r.version}", true))
+                    .Downloading { .. } => .Some(("Updating…", false))
                     .Verifying { .. } => .Some(("Verifying…", false))
-                    .Installing { .. } => .Some(("Restarting…", false))
+                    .ReadyToInstall { .. } | .Installing { .. } => .Some(("Restarting…", false))
                     _ => .None
                 }
                 if update_info is .Some((ulabel, is_avail)) {
@@ -640,15 +637,16 @@ pub fn draw_space_rail(
 
                 // Settings button
                 v.row("settings-pill", ui.Box {
-                    w: .Hug,
+                    w: .Fixed { pt: 24.0f32 },
                     h: .Fixed { pt: 24.0f32 },
                     align: .Center,
                     justify: .Center,
-                    style: if app.settings.open { text_btn_active_st } else { text_btn_st },
+                    style: if app.settings.open { icon_btn_active_st } else { icon_btn_st },
                 }) { mut v =>
-                    v.text("lbl", "Settings", if app.settings.open { compact_fg } else { compact_muted })
+                    draw_settings_gear(mut v, pal, app.settings.open)
                 }
                 v.on_click(.ToggleSettings)
+                v.describe_click_label("Settings (⌘,)")
 
                 // Help button
                 v.row("help-pill", ui.Box {

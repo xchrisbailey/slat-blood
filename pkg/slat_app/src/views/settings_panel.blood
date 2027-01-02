@@ -275,17 +275,17 @@ priv fn draw_settings_general_tab(
 
         // Updates card
         let (upd_text, upd_color): (str, ui.Color) = match app.update_state {
-            .Idle => ("Checks GitHub Releases (signed & notarized DMGs).", pal.fg_muted)
+            .Idle => ("Checks for signed Slat Blood updates.", pal.fg_muted)
             .Checking => ("Checking for updates…", pal.fg_muted)
             .UpToDate { .. } => ("Slat is up to date.", pal.success)
-            .Available(r) => ("Update v${r.version} is available.", pal.accent)
-            .Downloading { release, progress_pct } => match progress_pct {
-                .Some(pct) => ("Downloading v${release.version} (${pct}%)…", pal.fg_muted)
-                .None => ("Downloading v${release.version}…", pal.fg_muted)
+            .Available { release: r } => ("Update v${r.version} is available.", pal.accent)
+            .Downloading { release, received, total } => {
+                let pct = if total > 0 { received * 100 / total } else { 0 }
+                ("Downloading v${release.version} (${pct}%)…", pal.fg_muted)
             }
-            .Verifying { .. } => ("Verifying checksum, signature & Gatekeeper…", pal.fg_muted)
-            .Installing { .. } => ("Installing update & restarting…", pal.accent)
-            .Error(err) => (err.clone(), pal.danger)
+            .Verifying { .. } => ("Verifying update…", pal.fg_muted)
+            .ReadyToInstall { .. } | .Installing { .. } => ("Installing update & restarting…", pal.accent)
+            .Failed { error } => (error.message.clone(), pal.danger)
         }
         let upd_st = v.style(ui.Style { color: .Some(upd_color), font: pal.font_sans(11.5f32, 450.0f32) })
         let auto_lbl = if app.config.auto_check_updates { "Auto-check updates: On" } else { "Auto-check updates: Off" }
@@ -298,11 +298,11 @@ priv fn draw_settings_general_tab(
                 draw_set_choice_chip(mut v, "settings-auto-check-updates", auto_lbl, app.config.auto_check_updates, pal, .SettingsToggleAutoCheckUpdates)
             }
             v.row("upd-acts", ui.Box { w: .Fill, h: .Hug, gap: 6.0f32, align: .Center }) { mut v =>
-                if app.update_state is .Available(rel) {
+                if app.update_state is .Available { release: rel } {
                     draw_set_button(mut v, "settings-update-install", "Install v${rel.version} & Relaunch", true, pal, .SettingsInstallUpdate)
                     draw_set_button(mut v, "settings-update-notes", "Release Notes", false, pal, .SettingsOpenReleaseNotes)
                 }
-                if !app.update_state.is_busy() {
+                if !app.update_busy() {
                     draw_set_button(mut v, "settings-update-check", "Check for Updates", false, pal, .SettingsCheckForUpdates)
                 }
             }

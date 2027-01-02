@@ -65,8 +65,8 @@ pub linear struct SlatApp {
     pub dirty: bool
     pub dirty_since_ns: Option<i64>
     pub deadbolt_events: Vec<DeadboltUiEvent>
-    pub updater: UpdaterBackend
-    pub update_state: UpdateState
+    pub update_request: Option<UpdateRequest>
+    pub update_state: bsparkle.UpdateState
     pub quit_requested: bool
     pub pending_window_drag: bool
     pub pending_focus_omnibar: bool
@@ -162,7 +162,7 @@ pub fn SlatApp.with_backends(
         dirty: false,
         dirty_since_ns: .None,
         deadbolt_events: [],
-        updater: UpdaterBackend.from_mock(MockUpdaterBackend.idle()),
+        update_request: .None,
         update_state: .Idle,
         quit_requested: false,
         pending_window_drag: false,
@@ -225,7 +225,7 @@ pub fn SlatApp.close(move app: SlatApp) needs { slat_core.SlatSqliteSys, slat_ip
             dirty: _,
             dirty_since_ns: _,
             deadbolt_events: _,
-            updater: _,
+            update_request: _,
             update_state: _,
             quit_requested: _,
             pending_window_drag: _,
@@ -284,10 +284,6 @@ pub fn SlatApp.set_config_path(mut app: SlatApp, path: Option<str>) {
         .Some(p) => .Some(p.clone())
         .None => .None
     }
-}
-
-pub fn SlatApp.set_updater(mut app: SlatApp, move updater: UpdaterBackend) {
-    app.updater = move updater
 }
 
 priv fn has_created_slat(list: [slat_core.SlatId], id: slat_core.SlatId) -> bool {
@@ -491,6 +487,15 @@ pub fn SlatApp.flush_persistence(mut app: SlatApp) needs { slat_core.SlatSqliteS
     app.dirty_since_ns = .None
 }
 
+/// Reserve the trailing gap even when a partially visible Slat crosses the edge.
+pub fn SlatApp.strip_right_inset(app: SlatApp) -> f32 {
+    slat_core.f32_max(app.config.window_padding.pts(), app.config.slat_gap.pts())
+}
+
+priv fn SlatApp.strip_width(app: SlatApp, vw: f32) -> f32 {
+    slat_core.f32_max(vw - app.config.window_padding.pts() - app.strip_right_inset(), 1.0f32)
+}
+
 /// Computes active Space layout rectangles + optional Tile pagination pill text.
 pub fn SlatApp.active_layout_rects(app: SlatApp, vw: f32, vh: f32) -> (Vec<slat_core.SlatRect>, Option<str>) {
     let space = app.workspace.active_space_view()
@@ -500,7 +505,7 @@ pub fn SlatApp.active_layout_rects(app: SlatApp, vw: f32, vh: f32) -> (Vec<slat_
     let inner_h = slat_core.f32_max(vh - pad * 2.0f32, 1.0f32)
     let (rects, pill): (Vec<slat_core.SlatRect>, Option<str>) = match space.layout_mode {
         .Strip => {
-            let layout = slat_core.compute_strip_layout(space, inner_w, inner_h, gap)
+            let layout = slat_core.compute_strip_layout(space, app.strip_width(vw), inner_h, gap)
             (move layout.rects, .None)
         }
         .Tile => {
@@ -578,9 +583,8 @@ pub fn SlatApp.sync_visibility(mut app: SlatApp, vw: f32, vh: f32, scale: f32) {
 }
 
 pub fn SlatApp.reframe_strip_to_focused(mut app: SlatApp) {
-    let pad = app.config.window_padding.pts()
     let gap = app.config.slat_gap.pts()
-    let inner_w = slat_core.f32_max(app.last_viewport_w - pad * 2.0f32, 1.0f32)
+    let inner_w = app.strip_width(app.last_viewport_w)
     let space = app.workspace.active_space_view()
     if space.layout_mode == .Strip {
         app.target_strip_scroll_x = slat_core.ensure_focused_visible(space, inner_w, gap)
@@ -625,7 +629,7 @@ pub fn SlatApp.sync_viewport(mut app: SlatApp, vw: f32, vh: f32, scale: f32) {
 pub fn SlatApp.pan_strip_horizontal(mut app: SlatApp, dx: f32) needs { std.sys.Clock } {
     let pad = app.config.window_padding.pts()
     let gap = app.config.slat_gap.pts()
-    let inner_w = slat_core.f32_max(app.last_viewport_w - pad * 2.0f32, 1.0f32)
+    let inner_w = app.strip_width(app.last_viewport_w)
     let inner_h = slat_core.f32_max(app.last_viewport_h - pad * 2.0f32, 1.0f32)
     let idx = app.workspace.active_space_index()
     if app.workspace.spaces[idx].layout_mode != .Strip {
@@ -1038,10 +1042,10 @@ pub fn SlatApp.run_command(
         return
     }
     if name == "update" {
-        if app.update_state is .Available(_) {
+        if app.update_state is .Available { .. } {
             app.install_available_update()
         } else {
-            app.check_for_updates(true)
+            app.check_for_updates()
         }
         return
     }
@@ -2854,80 +2858,6 @@ pub fn SlatApp.toggle_auto_check_updates(mut app: SlatApp) needs { std.sys.Fs } 
     app.persist_config(msg)
 }
 
-pub fn SlatApp.check_for_updates(
-    mut app: SlatApp,
-    manual: bool,
-) needs { std.sys.Clock, std.sys.Process } {
-    if app.update_state.is_busy() {
-        return
-    }
-    app.update_state = .Checking
-    match app.updater.check_latest() {
-        .Ok(.Some(rel)) => {
-            let ver = rel.version.clone()
-            app.update_state = .Available(move rel)
-            app.status_notice = .Some("Update v${ver} available")
-            app.settings.feedback = .Some("Update v${ver} is available")
-        }
-        .Ok(.None) => {
-            app.update_state = .UpToDate { checked_at_epoch: now_epoch_secs() }
-            if manual {
-                app.status_notice = .Some("Slat is up to date (v${CURRENT_VERSION})")
-                app.settings.feedback = .Some("Slat is up to date")
-            }
-        }
-        .Err(err) => {
-            app.update_state = .Error(err.clone())
-            if manual {
-                app.status_notice = .Some("Update check failed")
-                app.settings.feedback = .Some(err)
-            }
-        }
-    }
-}
-
-pub fn SlatApp.install_available_update(
-    mut app: SlatApp,
-) needs { slat_core.SlatSqliteSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, SlatMacPlatform, SlatMacSys } {
-    let .Some(rel) = app.update_state.available_release() else { return }
-    app.update_state = .Downloading { release: rel.duplicate(), progress_pct: .Some(0u8) }
-    app.update_state = .Verifying { release: rel.duplicate() }
-    match app.updater.download_and_stage(rel.duplicate()) {
-        .Ok(staged) => {
-            app.update_state = .Installing { release: rel.duplicate() }
-            match app.updater.launch_swap_and_relaunch(staged) {
-                .Ok(()) => {
-                    app.status_notice = .Some("Installing v${rel.version} & restarting…")
-                    app.settings.feedback = .Some("Installing v${rel.version} & restarting…")
-                    if app.updater.should_quit_after_swap() {
-                        app.flush_persistence()
-                        app.engine.shutdown()
-                        app.quit_requested = true
-                    }
-                }
-                .Err(err) => {
-                    app.update_state = .Error(err.clone())
-                    app.settings.feedback = .Some(err)
-                }
-            }
-        }
-        .Err(err) => {
-            app.update_state = .Error(err.clone())
-            app.settings.feedback = .Some(err)
-        }
-    }
-}
-
-pub fn SlatApp.open_update_release_notes(
-    mut app: SlatApp,
-) needs { slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, std.sys.Clock } {
-    let .Some(rel) = app.update_state.available_release() else { return }
-    if !rel.html_url.is_empty() {
-        app.close_settings()
-        let _ = app.open_slat(rel.html_url)
-    }
-}
-
 pub fn SlatApp.start_recording_keybinding(mut app: SlatApp, action_id: str) {
     app.settings.recording_action = .Some(action_id.clone())
     app.settings.feedback = .Some("Press a key or Cmd chord (Esc to cancel)")
@@ -4373,7 +4303,7 @@ pub fn SlatApp.reduce_msg(
         .SettingsNewSlatInputChanged(s) => app.settings.new_slat_url_input = move s
         .SettingsSaveNewSlatUrl => app.save_new_slat_url_from_settings()
         .SettingsToggleAutoCheckUpdates => app.toggle_auto_check_updates()
-        .SettingsCheckForUpdates => app.check_for_updates(true)
+        .SettingsCheckForUpdates => app.check_for_updates()
         .SettingsInstallUpdate => app.install_available_update()
         .SettingsOpenReleaseNotes => app.open_update_release_notes()
         .SettingsSetThemePreset(p) => app.set_theme_preset(p)

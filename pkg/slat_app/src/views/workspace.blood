@@ -133,6 +133,9 @@ pub fn draw_workspace(
     })
     let canvas_st = v.style(ui.Style { clip_children: true })
     let is_strip = space.layout_mode == .Strip
+    let pad = app.config.window_padding.pts()
+    let right_inset = if is_strip { app.strip_right_inset() } else { pad }
+    let right_edge = slat_core.f32_max(pad, vw - right_inset)
 
     v.stack("workspace-canvas", ui.Box {
         w: .Fill,
@@ -155,10 +158,10 @@ pub fn draw_workspace(
             let slat = space.slats[slat_idx]
             let sid = slat.id
 
-            // Clamp card bounds into the visible canvas so partially panned Strip cards never trigger overflow lint.
-            let x0 = slat_core.f32_clamp(rect.x, 0.0f32, vw)
+            // Keep header controls inside the canvas, but clip the live page at its preset width.
+            let x0 = slat_core.f32_clamp(rect.x, pad, right_edge)
             let y0 = slat_core.f32_clamp(rect.y, 0.0f32, vh)
-            let x1 = slat_core.f32_clamp(rect.x + rect.width, 0.0f32, vw)
+            let x1 = slat_core.f32_clamp(rect.x + rect.width, pad, right_edge)
             let y1 = slat_core.f32_clamp(rect.y + rect.height, 0.0f32, vh)
             let card_w = x1 - x0
             let card_h = y1 - y0
@@ -205,6 +208,8 @@ pub fn draw_workspace(
             let extra_chrome_h: f32 = (if has_top_stripe { 3.0f32 } else { 0.0f32 })
                 + (if has_save_banner { 35.0f32 } else { 0.0f32 })
             let surf_w = slat_core.f32_max(card_w - border_w * 2.0f32, 1.0f32)
+            let page_w = if is_strip { slat_core.f32_max(rect.width - border_w * 2.0f32, 1.0f32) } else { surf_w }
+            let hidden_left = if is_strip { x0 - rect.x } else { 0.0f32 }
             let surf_h = slat_core.f32_max(card_h - border_w * 2.0f32 - SLAT_HEADER_HEIGHT - extra_chrome_h, 1.0f32)
 
             v.col_at("slat-pos", idx, ui.Box {
@@ -366,7 +371,7 @@ pub fn draw_workspace(
                     v.col("slat-surface", ui.Box {
                         w: .Fill,
                         h: .Fill,
-                        align: .Center,
+                        align: if live_slot.is_none() || slat.crashed { .Center } else if hidden_left > 0.0f32 { .End } else { .Start },
                         justify: .Center,
                         style: v.style(ui.Style {
                             bg: .Some(if slat.crashed { pal.well } else { pal.surface }),
@@ -384,7 +389,7 @@ pub fn draw_workspace(
                                 v.text("crashed", elide_text("Slat renderer crashed — reloading...", crash_chars), err_st)
                             }
                         } else if live_slot is .Some(ext_slot) {
-                            v.image("iosurf", ui.Size { w: surf_w, h: surf_h }, ui.ImageId.external(ext_slot))
+                            v.image("iosurf", ui.Size { w: page_w, h: surf_h }, ui.ImageId.external(ext_slot))
                         } else if surf_w >= 110.0f32 {
                             // Styled waiting-for-first-frame placeholder
                             let ph_title = v.style(ui.Style {
@@ -410,7 +415,7 @@ pub fn draw_workspace(
                             .Down { button, clicks } => .Send(.SlatPointer {
                                 slat_id: sid,
                                 kind: .Down,
-                                x: slat_core.f32_max(ev.x, 0.0f32),
+                                x: slat_core.f32_max(ev.x + hidden_left, 0.0f32),
                                 y: slat_core.f32_max(ev.y, 0.0f32),
                                 button: .Some(ui_button_to_ipc(button)),
                                 click_count: if clicks > 0u32 { clicks } else { 1u32 },
@@ -419,7 +424,7 @@ pub fn draw_workspace(
                             .Move => .Send(.SlatPointer {
                                 slat_id: sid,
                                 kind: .Move,
-                                x: slat_core.f32_max(ev.x, 0.0f32),
+                                x: slat_core.f32_max(ev.x + hidden_left, 0.0f32),
                                 y: slat_core.f32_max(ev.y, 0.0f32),
                                 button: .None,
                                 click_count: 0u32,
@@ -428,7 +433,7 @@ pub fn draw_workspace(
                             .Up { button } => .Send(.SlatPointer {
                                 slat_id: sid,
                                 kind: .Up,
-                                x: slat_core.f32_max(ev.x, 0.0f32),
+                                x: slat_core.f32_max(ev.x + hidden_left, 0.0f32),
                                 y: slat_core.f32_max(ev.y, 0.0f32),
                                 button: .Some(ui_button_to_ipc(button)),
                                 click_count: 1u32,
@@ -445,7 +450,7 @@ pub fn draw_workspace(
                             })
                             .Wheel { dx, dy, .. } => .Send(.SlatWheel {
                                 slat_id: sid,
-                                x: slat_core.f32_max(ev.x, 0.0f32),
+                                x: slat_core.f32_max(ev.x + hidden_left, 0.0f32),
                                 y: slat_core.f32_max(ev.y, 0.0f32),
                                 dx,
                                 dy,

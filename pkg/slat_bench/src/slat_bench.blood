@@ -191,7 +191,7 @@ pub fn main() -> u8 {
         std.tasks.PoolTasks,
         slat_core.SlatSqliteSys,
         slat_ipc.SlatMachSys,
-        slat_ipc.SlatIpcFdSys,
+        std.os.Libc, slat_ipc.SlatIpcFdSys,
         slat_app.SlatMacSys,
         slat_app.SlatMacPlatformLive,
     } {

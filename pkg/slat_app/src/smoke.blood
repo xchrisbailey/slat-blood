@@ -959,7 +959,7 @@ pub fn run_smoke_scenarios() -> Result<SmokeStats, str>
     })
 }
 
-/// CLI entrypoint for `blood run slat_app.main -- --smoke`.
+/// CLI entrypoint for `blood run slat_app_bin.main -- --smoke`.
 pub fn run_smoke() -> u8
     needs {
         slat_core.SlatSqliteSys, slat_ipc.SlatMachSys,
@@ -987,7 +987,7 @@ pub fn run_smoke() -> u8
 pub fn run_interop_check() -> u8
     needs {
         std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net,
-        std.tasks.Tasks, slat_ipc.SlatMachSys, slat_ipc.SlatIpcFdSys, SlatMacPlatform, SlatMacSys,
+        std.tasks.Tasks, slat_ipc.SlatMachSys, std.os.Libc, slat_ipc.SlatIpcFdSys, SlatMacPlatform, SlatMacSys,
     }
 {
     let pid = SlatMacPlatform.getpid()
@@ -1099,5 +1099,14 @@ pub fn run_interop_check() -> u8
     } else {
         std.sys.Stdio.eprintln("[slat-interop] FAIL: engine=${engine_bin} ready=${saw_ready} title=${saw_title} iosurface=${saw_surface}")
         1u8
+    }
+}
+
+priv fn rm_rf_quiet(path: str) needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/rm")
+    cmd.args.push("-rf")
+    cmd.args.push(path.clone())
+    let _: bool = try { let _ = std.sys.Process.run(cmd)?; true } catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => false
     }
 }
