@@ -78,7 +78,6 @@ pub fn draw_overview(
     let compact_subtle = v.style(ui.Style { color: .Some(pal.fg_subtle), font: pal.font_sans(11.0f32, 500.0f32), text_trim: .Cap })
     let card_title_fg = v.style(ui.Style { color: .Some(pal.fg), font: pal.font_sans(11.5f32, 550.0f32), text_trim: .Cap })
     let card_title_muted = v.style(ui.Style { color: .Some(pal.fg_muted), font: pal.font_sans(11.5f32, 550.0f32), text_trim: .Cap })
-    let card_title_subtle = v.style(ui.Style { color: .Some(pal.fg_subtle), font: pal.font_sans(11.5f32, 550.0f32), text_trim: .Cap })
     let card_host_st = v.style(ui.Style { color: .Some(pal.fg_subtle), font: pal.font_mono(10.5f32), text_trim: .Cap })
     let fb_title_st = v.style(ui.Style { color: .Some(pal.fg), font: pal.font_sans(12.5f32, 600.0f32), text_trim: .Cap })
     let fb_host_st = v.style(ui.Style { color: .Some(pal.fg_muted), font: pal.font_mono(10.5f32), text_trim: .Cap })
@@ -326,7 +325,7 @@ pub fn draw_overview(
                                             justify: .Center,
                                             style: card_close_st,
                                         }) { mut v =>
-                                            v.text("x", "×", card_title_subtle)
+                                            draw_sf_icon(mut v, "x", "xmark", 10.0f32, pal.fg_subtle, 1u8)
                                         }
                                         v.on_click(.CloseSlat(sid))
                                     }

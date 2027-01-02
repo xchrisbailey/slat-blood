@@ -326,13 +326,49 @@ test "keymap overrides validate Spaceman guard, conflicts, and rebinding" {
     assert km.effective_key_for("reload") == "cmd+r"
 }
 
-test "config TOML parse partial and full save/load round-trip" {
+test "config TOML parse partial, legacy compatibility, and Rust-safe round-trip" {
     let raw = "theme = \"dark\"\nauto_update_filters = false\n\n[keybindings.bare]\n\"s\" = \"toggle_shield\"\n"
     let .Some(cfg) = Config.from_toml(raw) else { assert false; return }
     assert cfg.theme == .Dark
-    assert cfg.theme_preset == .Classic
+    assert cfg.theme_preset == .QuietStudio
     assert cfg.auto_check_updates
     assert cfg.keybindings.lookup_bare("s") == .Some(.ToggleShield)
+
+    // New and legacy theme_preset strings parse cleanly
+    assert ThemePreset.parse_cli("quiet_studio") == .Some(.QuietStudio)
+    assert ThemePreset.parse_cli("quiet-studio") == .Some(.QuietStudio)
+    assert ThemePreset.parse_cli("mac_os_glass") == .Some(.QuietStudio)
+    assert ThemePreset.parse_cli("classic") == .Some(.QuietStudio)
+    assert ThemePreset.parse_cli("editorial_atelier") == .Some(.EditorialAtelier)
+    assert ThemePreset.parse_cli("editorial") == .Some(.EditorialAtelier)
+    assert ThemePreset.parse_cli("paper_studio") == .Some(.EditorialAtelier)
+    assert ThemePreset.parse_cli("executive_obsidian") == .Some(.ExecutiveObsidian)
+    assert ThemePreset.parse_cli("obsidian") == .Some(.ExecutiveObsidian)
+    assert ThemePreset.parse_cli("neo_tokyo") == .Some(.ExecutiveObsidian)
+    assert ThemePreset.parse_cli("spatial_aurora") == .Some(.ExecutiveObsidian)
+    assert ThemePreset.parse_cli("unknown-theme") == .None
+
+    // Wire serialization stays 100% compatible with Rust slat-core serde enums
+    assert ThemePreset.QuietStudio.as_str() == "mac_os_glass"
+    assert ThemePreset.EditorialAtelier.as_str() == "paper_studio"
+    assert ThemePreset.ExecutiveObsidian.as_str() == "neo_tokyo"
+
+    // Legacy TOML config values parse into the 3 modernized themes
+    let .Some(from_classic) = Config.from_toml("theme_preset = \"classic\"\n") else { assert false; return }
+    assert from_classic.theme_preset == .QuietStudio
+    let .Some(from_aurora) = Config.from_toml("theme_preset = \"spatial_aurora\"\n") else { assert false; return }
+    assert from_aurora.theme_preset == .ExecutiveObsidian
+    let .Some(from_new) = Config.from_toml("theme_preset = \"editorial_atelier\"\n") else { assert false; return }
+    assert from_new.theme_preset == .EditorialAtelier
+
+    // Signature polarity & defaults
+    assert !ThemePreset.QuietStudio.resolve_dark(.System, true)
+    assert ThemePreset.QuietStudio.resolve_dark(.Dark, false)
+    assert !ThemePreset.EditorialAtelier.resolve_dark(.System, true)
+    assert ThemePreset.EditorialAtelier.default_rail_position() == .Left
+    assert ThemePreset.ExecutiveObsidian.resolve_dark(.System, false)
+    assert !ThemePreset.ExecutiveObsidian.resolve_dark(.Light, true)
+    assert ThemePreset.ExecutiveObsidian.default_rail_position() == .Top
 
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("slat-cfg-")?
@@ -340,7 +376,7 @@ test "config TOML parse partial and full save/load round-trip" {
         let path = std.path.join(tmp.path(), "slat/config.toml")
         let full = Config {
             theme: .Dark,
-            theme_preset: .SpatialAurora,
+            theme_preset: .ExecutiveObsidian,
             rail_position: .Left,
             sidebar_collapsed: true,
             ui_font: .PaperMono,
@@ -357,6 +393,9 @@ test "config TOML parse partial and full save/load round-trip" {
         }
         full.keybindings.bare.insert("S", "toggle_settings")
         full.keybindings.cmd.insert("cmd+shift+r", "reload")
+        let serialized = full.to_toml()
+        assert serialized.contains("theme_preset = \"neo_tokyo\"")
+        assert serialized.contains("rail_position = \"left\"")
         full.save(path)?
         let loaded = Config.load_or_default(path)
         assert loaded == full

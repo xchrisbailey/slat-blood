@@ -45,7 +45,6 @@ priv fn url_host_fallback(raw_url: str) -> str {
     if n == 0u64 {
         return ""
     }
-    // Locate "://" after a valid ASCII scheme ([A-Za-z][A-Za-z0-9+.-]*)
     let first = bytes[0]
     let first_alpha = (first >= 65u8 && first <= 90u8) || (first >= 97u8 && first <= 122u8)
     if !first_alpha {
@@ -71,7 +70,6 @@ priv fn url_host_fallback(raw_url: str) -> str {
         }
     }
     let .Some(auth_start) = sep_idx else { return "" }
-    // Authority ends at '/', '?', '#', or '\\'
     let auth_end = n
     for i in auth_start..n {
         let b = bytes[i]
@@ -83,7 +81,6 @@ priv fn url_host_fallback(raw_url: str) -> str {
     if auth_end <= auth_start {
         return ""
     }
-    // Strip optional userinfo up to the last '@' inside authority
     let host_start = auth_start
     for i in auth_start..auth_end {
         if bytes[i] == 64u8 {
@@ -93,7 +90,6 @@ priv fn url_host_fallback(raw_url: str) -> str {
     if host_start >= auth_end {
         return ""
     }
-    // IPv6 literal `[...]`
     if bytes[host_start] == 91u8 {
         let close_opt: Option<u64> = .None
         for i in (host_start + 1u64)..auth_end {
@@ -105,7 +101,6 @@ priv fn url_host_fallback(raw_url: str) -> str {
         let .Some(close_i) = close_opt else { return "" }
         return ascii_to_lower_slice(bytes[host_start..(close_i + 1u64)])
     }
-    // Host up to optional `:port`
     let host_end = auth_end
     for i in host_start..auth_end {
         let b = bytes[i]
@@ -180,6 +175,38 @@ pub fn url_host(raw_url: str) -> str {
     url_host_fallback(raw_url)
 }
 
+/// Splits an `http(s)://` URL into `(host, path_and_query)` for the centered Smart Bar.
+/// Strips a lone trailing `"/"` path so root pages show just the clean domain.
+pub fn url_host_and_path(raw_url: str) -> (str, str) {
+    let host = url_host(raw_url)
+    if host.is_empty() {
+        return ("", "")
+    }
+    let bytes: [u8] = raw_url
+    let n = bytes.len()
+    let scheme_end: u64 = if ascii_starts_with_ci(bytes, "https://") {
+        8u64
+    } else if ascii_starts_with_ci(bytes, "http://") {
+        7u64
+    } else {
+        return (host, "")
+    }
+    let path_start: Option<u64> = .None
+    for i in scheme_end..n {
+        let b = bytes[i]
+        if b == 47u8 || b == 63u8 || b == 35u8 {
+            path_start = .Some(i)
+            break
+        }
+    }
+    let .Some(ps) = path_start else { return (host, "") }
+    let path = std.text.from_utf8_slice(bytes[ps..n]) ?? ""
+    if path == "/" {
+        return (host, "")
+    }
+    (host, path)
+}
+
 /// Returns the user-facing mode label matching the active theme preset's tone.
 pub fn mode_label(mode: slat_core.InputMode, palette: ThemePalette) -> str {
     if palette.friendly_labels {
@@ -215,23 +242,206 @@ pub fn elide_text(raw: str, max_chars: u64) -> str from {} {
     "${prefix}…"
 }
 
-/// Style for a frosted translucent modal surface (Omnibar, Settings, Space Manager, etc.).
+/// Extracts the first ASCII alphanumeric character uppercased, defaulting to `fallback`.
+pub fn first_alnum_upper(raw: str, fallback: str) -> str {
+    let bytes: [u8] = raw
+    for i in 0u64..bytes.len() {
+        let b = bytes[i]
+        let is_digit = b >= 48u8 && b <= 57u8
+        let is_upper = b >= 65u8 && b <= 90u8
+        let is_lower = b >= 97u8 && b <= 122u8
+        if is_digit || is_upper || is_lower {
+            let up = if is_lower { b - 32u8 } else { b }
+            let buf: [u8; 1] = [up]
+            return std.text.from_utf8_slice(buf) ?? fallback.clone()
+        }
+    }
+    fallback.clone()
+}
+
+/// Extracts a clean 1-character Space monogram (`E`, `D`, `R`, `P`, etc.) for the collapsed icon rail.
+pub fn space_monogram(name: str, index_one_based: u64) -> str {
+    let trimmed = name.trim()
+    if !trimmed.is_empty() {
+        return first_alnum_upper(trimmed, "${index_one_based}")
+    }
+    "${index_one_based}"
+}
+
+/// Strips a leading `"www."` prefix from `host` for monogram derivation.
+priv fn strip_www(host: str) -> str {
+    if host.starts_with("www.") && host.len() > 4u64 {
+        let bytes: [u8] = host
+        return std.text.from_utf8_slice(bytes[4u64..bytes.len()]) ?? host.clone()
+    }
+    host.clone()
+}
+
+/// Extracts a crisp host/title monogram (e.g. `"GH"` for `github.com`, `"L"` for `linear.app`).
+pub fn host_monogram(title: str, host: str) -> str {
+    let clean_host = strip_www(host)
+    if clean_host == "github.com" || clean_host.ends_with(".github.com") {
+        return "GH"
+    }
+    if !clean_host.is_empty() {
+        return first_alnum_upper(clean_host, "S")
+    }
+    let trimmed = title.trim()
+    if !trimmed.is_empty() {
+        return first_alnum_upper(trimmed, "S")
+    }
+    "S"
+}
+
+/// Deterministic FNV-1a hash of a host string for stable per-domain monogram tint selection.
+priv fn host_hash(s: str) -> u64 {
+    let bytes: [u8] = s
+    let h: u64 = 14695981039346656037u64
+    for i in 0u64..bytes.len() {
+        h = (h ^ bytes[i].to_u64()).wrapping_mul(1099511628211u64)
+    }
+    h
+}
+
+/// Returns `(bg, fg)` colors for a host monogram tile, matching each theme's refined palette.
+pub fn host_monogram_colors(host: str, pal: ThemePalette, focused: bool) -> (ui.Color, ui.Color) {
+    let clean = strip_www(host)
+    if clean == "linear.app" || clean.ends_with(".linear.app") {
+        return (ui.Color.from_rgb(0x5E6AD2u32, 1.0f32), ui.Color.from_rgb(0xFFFFFFu32, 1.0f32))
+    }
+    if clean == "github.com" || clean.ends_with(".github.com") {
+        return if pal.is_dark {
+            (ui.Color.from_rgb(0x272B36u32, 1.0f32), ui.Color.from_rgb(0xE8EBF2u32, 1.0f32))
+        } else {
+            (ui.Color.from_rgb(0x24292Fu32, 1.0f32), ui.Color.from_rgb(0xFFFFFFu32, 1.0f32))
+        }
+    }
+    if focused {
+        return (pal.accent, pal.accent_fg)
+    }
+    let bucket = host_hash(clean) % 5u64
+    match pal.preset {
+        .EditorialAtelier => {
+            if !pal.is_dark {
+                if bucket == 0u64 { return (ui.Color.from_rgb(0xEFEAE1u32, 1.0f32), ui.Color.from_rgb(0x241F1Bu32, 1.0f32)) }
+                if bucket == 1u64 { return (ui.Color.from_rgb(0xE6EFEAu32, 1.0f32), ui.Color.from_rgb(0x357150u32, 1.0f32)) }
+                if bucket == 2u64 { return (ui.Color.from_rgb(0xF5E8E2u32, 1.0f32), ui.Color.from_rgb(0xC45A3Bu32, 1.0f32)) }
+                if bucket == 3u64 { return (ui.Color.from_rgb(0xF3ECE0u32, 1.0f32), ui.Color.from_rgb(0x8C6220u32, 1.0f32)) }
+                return (ui.Color.from_rgb(0xE8ECF0u32, 1.0f32), ui.Color.from_rgb(0x4A5B72u32, 1.0f32))
+            }
+        }
+        .ExecutiveObsidian => {
+            if pal.is_dark {
+                if bucket == 0u64 { return (ui.Color.from_rgb(0x23283Du32, 1.0f32), ui.Color.from_rgb(0xA5B4FCu32, 1.0f32)) }
+                if bucket == 1u64 { return (ui.Color.from_rgb(0x192E2Cu32, 1.0f32), ui.Color.from_rgb(0x6EE7B7u32, 1.0f32)) }
+                if bucket == 2u64 { return (ui.Color.from_rgb(0x1A2A3Cu32, 1.0f32), ui.Color.from_rgb(0x7DD3FCu32, 1.0f32)) }
+                if bucket == 3u64 { return (ui.Color.from_rgb(0x2D253Bu32, 1.0f32), ui.Color.from_rgb(0xD8B4FEu32, 1.0f32)) }
+                return (ui.Color.from_rgb(0x272B36u32, 1.0f32), ui.Color.from_rgb(0xCBD2E0u32, 1.0f32))
+            }
+        }
+        .QuietStudio => {
+            if !pal.is_dark {
+                if bucket == 0u64 { return (ui.Color.from_rgb(0xEBF3FEu32, 1.0f32), ui.Color.from_rgb(0x0071E3u32, 1.0f32)) }
+                if bucket == 1u64 { return (ui.Color.from_rgb(0xEAF7F1u32, 1.0f32), ui.Color.from_rgb(0x0F8A61u32, 1.0f32)) }
+                if bucket == 2u64 { return (ui.Color.from_rgb(0xF1EEFCu32, 1.0f32), ui.Color.from_rgb(0x6D4AFFu32, 1.0f32)) }
+                if bucket == 3u64 { return (ui.Color.from_rgb(0xEEF1F6u32, 1.0f32), ui.Color.from_rgb(0x3D4555u32, 1.0f32)) }
+                return (ui.Color.from_rgb(0xFEF4E6u32, 1.0f32), ui.Color.from_rgb(0xB76E0Bu32, 1.0f32))
+            }
+        }
+    }
+    (pal.well, pal.fg_muted)
+}
+
+/// Renders a crisp rounded square host/Space monogram tile.
+pub fn draw_monogram_badge(
+    mut v: ui.View<SlatMsg>,
+    key: str,
+    text: str,
+    size: f32,
+    radius: f32,
+    bg: ui.Color,
+    fg: ui.Color,
+    pal: ThemePalette,
+    font_pt: f32,
+) {
+    let box_st = v.style(ui.Style {
+        bg: .Some(bg),
+        radius,
+        clip_children: true,
+    })
+    let txt_st = v.style(ui.Style {
+        color: .Some(fg),
+        font: pal.font_sans(font_pt, 700.0f32),
+        text_trim: .Cap,
+    })
+    v.row(key, ui.Box {
+        w: .Fixed { pt: size },
+        h: .Fixed { pt: size },
+        align: .Center,
+        justify: .Center,
+        style: box_st,
+    }) { mut v =>
+        v.text("m", text, txt_st)
+    }
+}
+
+/// Renders a crisp macOS SF Symbol tinted to `ink`.
+pub fn draw_sf_icon(
+    mut v: ui.View<SlatMsg>,
+    key: str,
+    symbol: str,
+    size: f32,
+    ink: ui.Color,
+    weight: u8,
+) {
+    let st = v.style(ui.Style { color: .Some(ink) })
+    v.icon_styled(
+        key,
+        symbol,
+        ui.Size { w: size, h: size },
+        ui.IconSpec { weight, pt_size: size },
+        st,
+    )
+}
+
+/// Renders a crisp macOS SF Symbol on the modal/frosted overlay layer.
+pub fn draw_sf_icon_overlay(
+    mut v: ui.View<SlatMsg>,
+    key: str,
+    symbol: str,
+    size: f32,
+    ink: ui.Color,
+    weight: u8,
+) {
+    let st = v.style(ui.Style { color: .Some(ink), overlay: true })
+    v.icon_styled(
+        key,
+        symbol,
+        ui.Size { w: size, h: size },
+        ui.IconSpec { weight, pt_size: size, overlay: true },
+        st,
+    )
+}
+
+/// Style for a Raycast-grade frosted translucent modal surface (Omnibar, Settings, Space Manager, etc.).
 pub fn modal_card_style(palette: ThemePalette) -> ui.Style {
     ui.Style {
         bg: .Some(palette.surface_glass),
         border_w: 1.0f32,
         border: .Some(palette.border_elevated),
-        radius: 14.0f32,
+        radius: 15.0f32,
         corners: .Rounded,
         clip_children: true,
-        frost: 0.82f32,
-        shadow_blur: 32.0f32,
-        shadow_dy: 14.0f32,
+        overlay: true,
+        frost: 0.86f32,
+        shadow_blur: 36.0f32,
+        shadow_dy: 16.0f32,
         shadow_alpha: palette.modal_shadow_alpha(),
     }
 }
 
-/// Style for a compact floating surface (Find bar, pagination pill, bottom dock, toasts).
+/// Style for a compact floating frosted surface (Find bar, bottom Strip pill, Tile pagination pill, toasts).
+/// Sets `overlay: true` and `blocks_input: false` so GPU `frost` renders without blocking web clicks.
 pub fn floating_card_style(palette: ThemePalette, radius: f32) -> ui.Style {
     let corners: ui.CornerShape = if radius >= 100.0f32 { .Capsule } else { .Rounded }
     ui.Style {
@@ -240,9 +450,11 @@ pub fn floating_card_style(palette: ThemePalette, radius: f32) -> ui.Style {
         border: .Some(palette.border_elevated),
         radius: if radius >= 100.0f32 { 0.0f32 } else { radius },
         corners,
-        frost: 0.78f32,
-        shadow_blur: 20.0f32,
-        shadow_dy: 8.0f32,
+        overlay: true,
+        blocks_input: false,
+        frost: 0.80f32,
+        shadow_blur: 24.0f32,
+        shadow_dy: 10.0f32,
         shadow_alpha: palette.floating_shadow_alpha(),
     }
 }
@@ -272,18 +484,18 @@ pub fn draw_status_dot(mut v: ui.View<SlatMsg>, key: str, dot_color: ui.Color, s
     })
 }
 
-/// Recessed monospace keycap pill for keyboard shortcuts.
+/// Recessed keycap pill for keyboard shortcuts.
 pub fn draw_kbd_pill(mut v: ui.View<SlatMsg>, key: str, label: str, palette: ThemePalette) {
     let pill_st = v.style(ui.Style {
         bg: .Some(palette.well),
         border_w: 1.0f32,
         border: .Some(palette.border_subtle),
         radius: 5.0f32,
-        pad: ui.Insets.xy(6.0f32, 2.0f32),
+        pad: ui.Insets.xy(5.5f32, 2.0f32),
     })
     let txt_st = v.style(ui.Style {
-        color: .Some(palette.fg_muted),
-        font: palette.font_mono(10.5f32),
+        color: .Some(palette.fg_subtle),
+        font: palette.font_sans(10.5f32, 550.0f32),
         text_trim: .Cap,
     })
     v.row(key, ui.Box {
@@ -297,17 +509,12 @@ pub fn draw_kbd_pill(mut v: ui.View<SlatMsg>, key: str, label: str, palette: The
     }
 }
 
-/// Borderless 24x24 icon close button with subtle hover/press wash.
+/// Borderless 24x24 SF Symbol close button with subtle hover/press wash.
 pub fn draw_close_button(mut v: ui.View<SlatMsg>, key: str, palette: ThemePalette, move msg: SlatMsg) {
     let btn_st = v.style(ui.Style {
         hover_bg: .Some(palette.surface_hover),
         pressed_bg: .Some(palette.surface_press),
         radius: 7.0f32,
-    })
-    let icon_st = v.style(ui.Style {
-        color: .Some(palette.fg_muted),
-        font: palette.font_sans(14.0f32, 500.0f32),
-        text_trim: .Cap,
     })
     v.row(key, ui.Box {
         w: .Fixed { pt: 24.0f32 },
@@ -316,12 +523,12 @@ pub fn draw_close_button(mut v: ui.View<SlatMsg>, key: str, palette: ThemePalett
         justify: .Center,
         style: btn_st,
     }) { mut v =>
-        v.text("x", "×", icon_st)
+        draw_sf_icon(mut v, "x", "xmark", 11.5f32, palette.fg_muted, 1u8)
     }
     v.on_click(move msg)
 }
 
 priv fn draw_settings_gear(mut v: ui.View<SlatMsg>, pal: ThemePalette, active: bool) {
     let ink = v.style(ui.Style { color: .Some(if active { pal.fg } else { pal.fg_muted }) })
-    v.icon_styled("gear", "gearshape", ui.Size { w: 14.0f32, h: 14.0f32 }, ui.IconSpec {}, ink)
+    v.icon_styled("gear", "gearshape", ui.Size { w: 14.0f32, h: 14.0f32 }, ui.IconSpec { weight: 1u8 }, ink)
 }

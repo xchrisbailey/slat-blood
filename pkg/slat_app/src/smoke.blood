@@ -646,6 +646,7 @@ pub fn run_smoke_scenarios() -> Result<SmokeStats, str>
             .child("space-rail-wrap")
             .child("space-rail")
             .child("space-pills")
+            .child("spaces-seg")
             .child("space-new-btn")
         if smoke_click_id(mut app, mut shell, outline, mut w, mut frames, mut lints, new_space_id, "click space-new-btn") is .Err(e) {
             return .Err(e)
@@ -892,8 +893,8 @@ pub fn run_smoke_scenarios() -> Result<SmokeStats, str>
         return .Err(e)
     }
 
-    // All 5 ThemePresets x Top/Left (expanded & collapsed) + Omnibar + Overview + Settings Appearance (Large)
-    for pi in 0u64..5u64 {
+    // All 3 ThemePresets x Top/Left (expanded, collapsed & hybrid) + Omnibar + Overview + Settings Appearance (Large)
+    for pi in 0u64..3u64 {
         let preset = slat_core.THEME_PRESET_ALL[pi]
         restored_app.set_theme_preset(preset)
         if smoke_step_and_lint(mut restored_app, mut rshell, outline, mut rw, mut frames, mut lints, "preset ${preset.label()} default") is .Err(e) {
@@ -905,13 +906,13 @@ pub fn run_smoke_scenarios() -> Result<SmokeStats, str>
             if smoke_step_and_lint(mut restored_app, mut rshell, outline, mut rw, mut frames, mut lints, "preset ${preset.label()} rail ${rail.label()}") is .Err(e) {
                 return .Err(e)
             }
-            if rail == .Left {
+            if rail == .Left || preset == .ExecutiveObsidian {
                 restored_app.toggle_sidebar_collapsed()
-                if smoke_step_and_lint(mut restored_app, mut rshell, outline, mut rw, mut frames, mut lints, "preset ${preset.label()} left collapsed") is .Err(e) {
+                if smoke_step_and_lint(mut restored_app, mut rshell, outline, mut rw, mut frames, mut lints, "preset ${preset.label()} rail toggled") is .Err(e) {
                     return .Err(e)
                 }
                 restored_app.toggle_sidebar_collapsed()
-                if smoke_step_and_lint(mut restored_app, mut rshell, outline, mut rw, mut frames, mut lints, "preset ${preset.label()} left expanded") is .Err(e) {
+                if smoke_step_and_lint(mut restored_app, mut rshell, outline, mut rw, mut frames, mut lints, "preset ${preset.label()} rail restored") is .Err(e) {
                     return .Err(e)
                 }
             }
@@ -969,7 +970,7 @@ pub fn run_smoke() -> u8
 {
     match run_smoke_scenarios() {
         .Ok(stats) => {
-            let msg = "[slat-smoke] PASS: all 7 headless UI & integration scenarios (+ 5 Theme Presets & RailPositions) passed with 0 layout lint findings (frames=${stats.frames_rendered}, lint_checks=${stats.lint_checks}, warm_idle_allocs=${stats.warm_idle_allocs}, warm_rebuild_allocs=${stats.warm_rebuild_allocs})\n"
+            let msg = "[slat-smoke] PASS: all 7 headless UI & integration scenarios (+ 3 Modernized Themes & RailPositions) passed with 0 layout lint findings (frames=${stats.frames_rendered}, lint_checks=${stats.lint_checks}, warm_idle_allocs=${stats.warm_idle_allocs}, warm_rebuild_allocs=${stats.warm_rebuild_allocs})\n"
             let ok: bool = try { std.sys.Stdio.write_out(msg)?; true } catch { std.sys.IoError { .. } => false }
             if ok { 0u8 } else { 1u8 }
         }

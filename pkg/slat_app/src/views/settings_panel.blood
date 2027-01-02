@@ -331,12 +331,6 @@ priv fn draw_settings_appearance_tab(
                     draw_preset_chip(mut v, "p-${i}", p, app.config.theme_preset == p, pal)
                 }
             }
-            v.row("presets-bot", ui.Box { w: .Fill, h: .Hug, gap: 6.0f32, align: .Center }) { mut v =>
-                for i in 3u64..5u64 {
-                    let p = slat_core.THEME_PRESET_ALL[i]
-                    draw_preset_chip(mut v, "p-${i}", p, app.config.theme_preset == p, pal)
-                }
-            }
             v.text_box("sub", "Light / Dark override", .Fill, .Hug, sub_muted_st)
             v.row("mode-row", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 v.row("mode-track", ui.Box { w: .Hug, h: .Hug, gap: 3.0f32, align: .Center, style: track_st }) { mut v =>

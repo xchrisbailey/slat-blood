@@ -7,15 +7,16 @@ pub fn draw_context_menu(app: SlatApp, pal: ThemePalette, mut v: ui.View<SlatMsg
     let menu_w = 232.0f32
     let item_count = context_menu_actionable_count(menu.entries.view_of())
     let sep_count = if menu.entries.len() > item_count { menu.entries.len() - item_count } else { 0u64 }
-    let max_list_h = slat_core.f32_max(vp.h - SPACE_RAIL_HEIGHT - 20.0f32, 120.0f32)
+    let top_h = app.top_bar_height()
+    let max_list_h = slat_core.f32_max(vp.h - top_h - 20.0f32, 120.0f32)
     let est_h = slat_core.f32_min(
         14.0f32 + item_count.to_f32() * 29.0f32 + sep_count.to_f32() * 9.0f32,
-        slat_core.f32_max(vp.h - SPACE_RAIL_HEIGHT - 16.0f32, 120.0f32),
+        slat_core.f32_max(vp.h - top_h - 16.0f32, 120.0f32),
     )
 
     let max_left = slat_core.f32_max(vp.w - menu_w - 8.0f32, 8.0f32)
     let left = slat_core.f32_clamp(menu.anchor_x, 8.0f32, max_left)
-    let min_top = SPACE_RAIL_HEIGHT + 4.0f32
+    let min_top = top_h + 4.0f32
     let max_top = slat_core.f32_max(vp.h - est_h - 8.0f32, min_top)
     let top = slat_core.f32_clamp(menu.anchor_y, min_top, max_top)
 

@@ -630,10 +630,17 @@ priv fn check_slat_app_invariants(
         }
     }
 
-    // 5. Navigation rail insets must match config rail position and collapsed state.
+    // 5. Navigation rail insets must match config rail position, theme hybrid mode, and collapsed state.
     let (left_inset, top_inset) = app.active_rail_insets(UI_VIEWPORT_W)
     let (exp_left, exp_top): (f32, f32) = match app.config.rail_position {
-        .Top => (0.0f32, slat_app.SPACE_RAIL_HEIGHT)
+        .Top => (
+            if app.has_hybrid_icon_rail(UI_VIEWPORT_W) {
+                slat_app.SIDEBAR_WIDTH_COLLAPSED
+            } else {
+                0.0f32
+            },
+            app.top_bar_height(),
+        )
         .Left => (
             if app.config.sidebar_collapsed {
                 slat_app.SIDEBAR_WIDTH_COLLAPSED
@@ -713,8 +720,8 @@ pub fn run_ui_app_trial(
         "https://news.ycombinator.com/item?id=1",
     ]
     let names: [str; 3] = ["Research", "Work", "Reading"]
-    let presets: [slat_core.ThemePreset; 5] = [
-        .Classic, .NeoTokyo, .MacOsGlass, .PaperStudio, .SpatialAurora,
+    let presets: [slat_core.ThemePreset; 3] = [
+        .QuietStudio, .EditorialAtelier, .ExecutiveObsidian,
     ]
     let modes: [slat_core.ThemeMode; 3] = [.System, .Light, .Dark]
 
@@ -766,7 +773,7 @@ pub fn run_ui_app_trial(
             app.toggle_overview()
         } else if action == 8u64 {
             // SwitchThemePreset
-            app.set_theme_preset(presets[step % 5u64])
+            app.set_theme_preset(presets[step % 3u64])
         } else if action == 9u64 {
             // SwitchThemeMode
             app.set_theme_mode(modes[step % 3u64])
