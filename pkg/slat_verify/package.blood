@@ -1,6 +1,6 @@
 Package {
     name: "slat_verify"
-    version: "0.1.1"
+    version: "0.2.0"
     entry: "slat_verify.main"
     ffi: .Some { value: Ffi {} }
     deps: [
