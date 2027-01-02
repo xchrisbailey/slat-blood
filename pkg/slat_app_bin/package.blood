@@ -1,6 +1,6 @@
 Package {
     name: "slat_app_bin"
-    version: "0.2.0"
+    version: "0.2.1"
     entry: "slat_app_bin.main"
     ffi: .Some { value: Ffi {} }
     deps: [
