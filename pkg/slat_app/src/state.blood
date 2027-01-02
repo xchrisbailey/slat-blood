@@ -52,6 +52,8 @@ pub linear struct SlatApp {
     pub save_banner: Option<SaveLoginBanner>
     pub login_forms: Vec<LoginFormContext>
     pub target_strip_scroll_x: f32
+    pub last_window_w: f32
+    pub last_window_h: f32
     pub last_viewport_w: f32
     pub last_viewport_h: f32
     pub last_scale: f32
@@ -149,8 +151,10 @@ pub fn SlatApp.with_backends(
         save_banner: .None,
         login_forms: [],
         target_strip_scroll_x,
-        last_viewport_w: 1360.0f32,
-        last_viewport_h: 860.0f32 - SPACE_RAIL_HEIGHT,
+        last_window_w: INITIAL_WINDOW_W,
+        last_window_h: INITIAL_WINDOW_H,
+        last_viewport_w: INITIAL_WINDOW_W,
+        last_viewport_h: INITIAL_WINDOW_H - SPACE_RAIL_HEIGHT,
         last_scale: 2.0f32,
         visibility_cache: [],
         created_slats: [],
@@ -169,6 +173,9 @@ pub fn SlatApp.with_backends(
         pending_focus_omnibar: false,
         pending_focus_find: false,
     }
+    let (init_vw, init_vh) = app.workspace_size_for_window(INITIAL_WINDOW_W, INITIAL_WINDOW_H)
+    app.last_viewport_w = init_vw
+    app.last_viewport_h = init_vh
     app.ensure_initial_slats_created()
     move app
 }
@@ -212,6 +219,8 @@ pub fn SlatApp.close(move app: SlatApp) needs { slat_core.SlatSqliteSys, slat_ip
             save_banner: _,
             login_forms: _,
             target_strip_scroll_x: _,
+            last_window_w: _,
+            last_window_h: _,
             last_viewport_w: _,
             last_viewport_h: _,
             last_scale: _,
@@ -377,11 +386,22 @@ priv fn SlatApp.create_slat_in_engine(
     let container_id = app.container_id_for_slat(slat_id)
     let _ = app.surface_slots.ensure_slot(slat_id)
     app.engine.register_surface(slat_id)
+    let init_w = slat_core.f32_max(vw, 1.0f32)
+    let init_h = slat_core.f32_max(vh - app.slat_header_height(), 1.0f32)
+    let (rects, _) = app.active_layout_rects(vw, vh)
+    for r in rects {
+        if r.slat_id == slat_id {
+            let (sw, sh) = app.slat_viewport_size(r)
+            init_w = sw
+            init_h = sh
+            break
+        }
+    }
     app.engine.send(.CreateSlat {
         slat_id,
         url: url.clone(),
-        width_pt: slat_core.f32_max(vw, 1.0f32),
-        height_pt: slat_core.f32_max(vh - app.slat_header_height(), 1.0f32),
+        width_pt: init_w,
+        height_pt: init_h,
         scale,
         container_id: move container_id,
     })
@@ -532,15 +552,16 @@ pub fn SlatApp.sync_visibility(mut app: SlatApp, vw: f32, vh: f32, scale: f32) {
     let (rects, _) = app.active_layout_rects(vw, vh)
 
     let hdr_h = app.slat_header_height()
+    let scale_x100 = slat_core.f32_max(std.f32.round(scale * 100.0f32), 1.0f32).to_u32()
     for rect in rects {
         let visible = rect.visible || rect.preload
-        let w_pt = slat_core.f32_max(rect.width, 1.0f32)
-        let h_pt = slat_core.f32_max(rect.height - hdr_h, 1.0f32)
+        let (w_pt, h_pt) = app.slat_viewport_size(rect)
         let entry = VisibilityCacheEntry {
             slat_id: rect.slat_id,
             visible,
             width_u32: slat_core.f32_max(std.f32.round(w_pt), 1.0f32).to_u32(),
             height_u32: slat_core.f32_max(std.f32.round(h_pt), 1.0f32).to_u32(),
+            scale_x100,
         }
         if upsert_vis_cache(mut app.visibility_cache, entry) {
             app.engine.send(.SetVisibility {
@@ -570,6 +591,7 @@ pub fn SlatApp.sync_visibility(mut app: SlatApp, vw: f32, vh: f32, scale: f32) {
             visible: false,
             width_u32: inactive_w_u,
             height_u32: inactive_h_u,
+            scale_x100,
         }
         if upsert_vis_cache(mut app.visibility_cache, entry) {
             app.engine.send(.SetVisibility {
@@ -611,10 +633,73 @@ pub fn SlatApp.step_strip_scroll_animation(mut app: SlatApp) -> bool {
     true
 }
 
+priv fn SlatApp.inferred_rail_insets_for_workspace(app: SlatApp, vw: f32) -> (f32, f32) {
+    match app.config.rail_position {
+        .Top => {
+            let left = if app.config.theme_preset == .ExecutiveObsidian
+                && !app.config.sidebar_collapsed
+                && vw + SIDEBAR_WIDTH_COLLAPSED >= 680.0f32
+            {
+                SIDEBAR_WIDTH_COLLAPSED
+            } else {
+                0.0f32
+            }
+            (left, app.top_bar_height())
+        }
+        .Left => {
+            let w = if !app.config.sidebar_collapsed && vw + SIDEBAR_WIDTH_EXPANDED >= 680.0f32 {
+                SIDEBAR_WIDTH_EXPANDED
+            } else {
+                SIDEBAR_WIDTH_COLLAPSED
+            }
+            (w, 0.0f32)
+        }
+    }
+}
+
+/// Syncs workspace viewport and CEF Slat dimensions from full logical window dimensions `(win_w, win_h)`.
+pub fn SlatApp.sync_window_size(mut app: SlatApp, win_w: f32, win_h: f32, scale: f32) {
+    if win_w <= 1.0f32 || win_h <= 1.0f32 {
+        return
+    }
+    let rw = slat_core.f32_max(win_w, 1.0f32)
+    let rh = slat_core.f32_max(win_h, 1.0f32)
+    app.last_window_w = rw
+    app.last_window_h = rh
+    let (vw, vh) = app.workspace_size_for_window(rw, rh)
+    let dw = vw - app.last_viewport_w
+    let dh = vh - app.last_viewport_h
+    let ds = scale - app.last_scale
+    let dw_abs = if dw < 0.0f32 { -dw } else { dw }
+    let dh_abs = if dh < 0.0f32 { -dh } else { dh }
+    let ds_abs = if ds < 0.0f32 { -ds } else { ds }
+    if dw_abs > 0.5f32 || dh_abs > 0.5f32 || ds_abs > 0.01f32 {
+        app.last_viewport_w = vw
+        app.last_viewport_h = vh
+        app.last_scale = scale
+        app.reframe_strip_to_focused()
+        app.sync_visibility(vw, vh, scale)
+    }
+}
+
+/// Recomputes workspace dimensions from `last_window_w`/`last_window_h` after any chrome
+/// change (theme preset, rail position, sidebar collapse, padding, or gap) and immediately
+/// re-syncs Strip framing and CEF Slat viewport sizes.
+pub fn SlatApp.resync_viewport_for_chrome_change(mut app: SlatApp) {
+    let (vw, vh) = app.workspace_size_for_window(app.last_window_w, app.last_window_h)
+    app.last_viewport_w = vw
+    app.last_viewport_h = vh
+    app.reframe_strip_to_focused()
+    app.sync_visibility(vw, vh, app.last_scale)
+}
+
 pub fn SlatApp.sync_viewport(mut app: SlatApp, vw: f32, vh: f32, scale: f32) {
     if vw <= 1.0f32 || vh <= 1.0f32 {
         return
     }
+    let (rl, rt) = app.inferred_rail_insets_for_workspace(vw)
+    app.last_window_w = vw + rl
+    app.last_window_h = vh + rt
     let dw = vw - app.last_viewport_w
     let dh = vh - app.last_viewport_h
     let ds = scale - app.last_scale
@@ -1847,6 +1932,7 @@ pub fn SlatApp.check_submitted_login(
 pub fn SlatApp.confirm_save_login_banner(mut app: SlatApp) needs { std.sys.Unix, std.sys.Net } {
     let banner_opt = std.mem.take(mut app.save_banner)
     let .Some(banner) = move banner_opt else { return }
+    app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
     let res: Result<slat_deadbolt.SavedLogin, slat_deadbolt.DeadboltError> = try {
         .Ok(app.deadbolt.save_login(slat_deadbolt.SaveLoginParams {
             origin: banner.origin,
@@ -2415,6 +2501,7 @@ pub fn SlatApp.drain_deadbolt_events(
             .SubmitChecked { banner } => {
                 if banner.is_some() {
                     app.save_banner = move banner
+                    app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
                 }
             }
             .Saved(res) => match move res {
@@ -2715,6 +2802,44 @@ pub fn SlatApp.active_rail_insets(app: SlatApp, win_w: f32) -> (f32, f32) {
     }
 }
 
+/// Computes the logical workspace `(width, height)` inside full window dimensions `(win_w, win_h)`
+/// after subtracting the active navigation rail / sidebar insets.
+pub fn SlatApp.workspace_size_for_window(app: SlatApp, win_w: f32, win_h: f32) -> (f32, f32) {
+    let rw = slat_core.f32_max(win_w, 1.0f32)
+    let rh = slat_core.f32_max(win_h, 1.0f32)
+    let (rail_left, rail_top) = app.active_rail_insets(rw)
+    (slat_core.f32_max(rw - rail_left, 1.0f32), slat_core.f32_max(rh - rail_top, 1.0f32))
+}
+
+/// Returns the border width in points of a Slat card under the active theme preset.
+pub fn SlatApp.slat_border_width(app: SlatApp, focused: bool) -> f32 {
+    if focused && app.config.theme_preset == .QuietStudio {
+        1.5f32
+    } else {
+        1.0f32
+    }
+}
+
+/// Returns extra vertical chrome height inside a Slat card above the web viewport
+/// (Editorial Atelier's 3pt focused top stripe + optional 35pt inline Deadbolt save banner).
+pub fn SlatApp.slat_extra_chrome_height(app: SlatApp, slat_id: slat_core.SlatId, focused: bool) -> f32 {
+    let has_top_stripe = focused && app.config.theme_preset == .EditorialAtelier
+    let has_save_banner = if app.save_banner is .Some(b) { b.slat_id == slat_id } else { false }
+    (if has_top_stripe { 3.0f32 } else { 0.0f32 })
+        + (if has_save_banner { 35.0f32 } else { 0.0f32 })
+}
+
+/// Single source of truth for the logical `(width_pt, height_pt)` of a Slat's rendered
+/// web viewport (`v.image("iosurf", ...)` and CEF `SetVisibility` / `CreateSlat` IPC).
+pub fn SlatApp.slat_viewport_size(app: SlatApp, rect: slat_core.SlatRect) -> (f32, f32) {
+    let border_w = app.slat_border_width(rect.focused)
+    let hdr_h = app.slat_header_height()
+    let extra_h = app.slat_extra_chrome_height(rect.slat_id, rect.focused)
+    let w = slat_core.f32_max(rect.width - border_w * 2.0f32, 1.0f32)
+    let h = slat_core.f32_max(rect.height - border_w * 2.0f32 - hdr_h - extra_h, 1.0f32)
+    (w, h)
+}
+
 pub fn SlatApp.set_theme_mode(mut app: SlatApp, mode: slat_core.ThemeMode) needs { std.sys.Fs } {
     app.config.theme = mode
     let msg = "Theme: ${mode}"
@@ -2732,8 +2857,7 @@ pub fn SlatApp.set_theme_preset(mut app: SlatApp, preset: slat_core.ThemePreset)
     app.config.slat_gap = preset.default_slat_gap()
     app.config.accent_color = preset.default_accent()
     app.pending_font_sync = true
-    app.reframe_strip_to_focused()
-    app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
+    app.resync_viewport_for_chrome_change()
     let lbl = preset.label()
     let msg = "Theme preset: ${lbl}"
     app.status_notice = .Some(msg.clone())
@@ -2743,8 +2867,7 @@ pub fn SlatApp.set_theme_preset(mut app: SlatApp, preset: slat_core.ThemePreset)
 pub fn SlatApp.set_rail_position(mut app: SlatApp, position: slat_core.RailPosition) needs { std.sys.Fs } {
     app.config.rail_position = position
     app.config.sidebar_collapsed = false
-    app.reframe_strip_to_focused()
-    app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
+    app.resync_viewport_for_chrome_change()
     let lbl = position.label()
     let msg = "Navigation rail: ${lbl}"
     app.status_notice = .Some(msg.clone())
@@ -2754,8 +2877,7 @@ pub fn SlatApp.set_rail_position(mut app: SlatApp, position: slat_core.RailPosit
 pub fn SlatApp.toggle_sidebar_collapsed(mut app: SlatApp) needs { std.sys.Fs } {
     if app.config.rail_position == .Top && app.config.theme_preset == .ExecutiveObsidian {
         app.config.sidebar_collapsed = !app.config.sidebar_collapsed
-        app.reframe_strip_to_focused()
-        app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
+        app.resync_viewport_for_chrome_change()
         let msg = if app.config.sidebar_collapsed { "Space rail hidden" } else { "Space rail shown" }
         app.status_notice = .Some(msg.clone())
         app.persist_config(msg)
@@ -2766,8 +2888,7 @@ pub fn SlatApp.toggle_sidebar_collapsed(mut app: SlatApp) needs { std.sys.Fs } {
         return
     }
     app.config.sidebar_collapsed = !app.config.sidebar_collapsed
-    app.reframe_strip_to_focused()
-    app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
+    app.resync_viewport_for_chrome_change()
     let msg = if app.config.sidebar_collapsed { "Sidebar collapsed" } else { "Sidebar expanded" }
     app.status_notice = .Some(msg.clone())
     app.persist_config(msg)
@@ -2800,8 +2921,7 @@ pub fn SlatApp.set_accent_color(mut app: SlatApp, accent: slat_core.AccentColor)
 
 pub fn SlatApp.set_window_padding(mut app: SlatApp, padding: slat_core.WindowPadding) needs { std.sys.Fs } {
     app.config.window_padding = padding
-    app.reframe_strip_to_focused()
-    app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
+    app.resync_viewport_for_chrome_change()
     let lbl = padding.label()
     let msg = "Window padding: ${lbl}"
     app.status_notice = .Some(msg.clone())
@@ -2810,8 +2930,7 @@ pub fn SlatApp.set_window_padding(mut app: SlatApp, padding: slat_core.WindowPad
 
 pub fn SlatApp.set_slat_gap(mut app: SlatApp, gap: slat_core.SlatGap) needs { std.sys.Fs } {
     app.config.slat_gap = gap
-    app.reframe_strip_to_focused()
-    app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
+    app.resync_viewport_for_chrome_change()
     let lbl = gap.label()
     let msg = "Slat gap: ${lbl}"
     app.status_notice = .Some(msg.clone())
@@ -3244,15 +3363,16 @@ pub fn SlatApp.open_context_menu(mut app: SlatApp, ctx: slat_ipc.ContextMenuCont
     if in_active {
         app.focus_slat(ctx.slat_id)
     }
-    let (left_off, top_off) = app.active_rail_insets(app.last_viewport_w + SIDEBAR_WIDTH_EXPANDED)
+    let (left_off, top_off) = app.active_rail_insets(app.last_window_w)
     let (rects, _) = app.active_layout_rects(app.last_viewport_w, app.last_viewport_h)
     let hdr_h = app.slat_header_height()
     let anchor_x = left_off + ctx.x
     let anchor_y = top_off + hdr_h + ctx.y
     for r in rects {
         if r.slat_id == ctx.slat_id {
+            let extra_h = app.slat_extra_chrome_height(r.slat_id, r.focused)
             anchor_x = left_off + r.x + ctx.x
-            anchor_y = top_off + r.y + hdr_h + ctx.y
+            anchor_y = top_off + r.y + hdr_h + extra_h + ctx.y
             break
         }
     }
@@ -3399,8 +3519,9 @@ pub fn SlatApp.open_or_inspect_devtools(
     let height_pt = slat_core.f32_max(vh - hdr_h, 1.0f32)
     for r in rects {
         if r.slat_id == dt_id {
-            width_pt = slat_core.f32_max(r.width, 1.0f32)
-            height_pt = slat_core.f32_max(r.height - hdr_h, 1.0f32)
+            let (sw, sh) = app.slat_viewport_size(r)
+            width_pt = sw
+            height_pt = sh
             break
         }
     }
@@ -4225,6 +4346,7 @@ pub fn SlatApp.reduce_msg(
         .ConfirmSaveLogin => app.confirm_save_login_banner()
         .DismissSaveLogin => {
             app.save_banner = .None
+            app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
             if app.input_mode == .DeadboltPicker && !app.deadbolt_picker.open {
                 app.input_mode = .Normal
             }

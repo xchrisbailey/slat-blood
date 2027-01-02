@@ -651,6 +651,7 @@ pub struct VisibilityCacheEntry {
     pub visible: bool
     pub width_u32: u32
     pub height_u32: u32
+    pub scale_x100: u32
 }
 
 /// Mapping from a target Slat to its paired ephemeral DevTools Slat.

@@ -835,3 +835,173 @@ test "strip preserves live page width across both edges with two and three Slats
         }
     }
 }
+
+priv fn latest_cef_viewport_for(app: SlatApp, slat_id: slat_core.SlatId) -> Option<(bool, f32, f32)> {
+    let found: Option<(bool, f32, f32)> = .None
+    for msg in app.engine.mock.sent {
+        if msg is .SetVisibility { slat_id: sid, visible, width_pt, height_pt, .. } {
+            if sid == slat_id {
+                found = .Some((visible, width_pt, height_pt))
+            }
+        }
+    }
+    found
+}
+
+priv fn workspace_canvas_key(app: SlatApp, win_w: f32) -> ui.Id {
+    if app.config.rail_position == .Left {
+        ui.key("root").child("shell-left").child("workspace-canvas")
+    } else if app.has_hybrid_icon_rail(win_w) {
+        ui.key("root").child("shell-top").child("shell-hybrid-body").child("workspace-canvas")
+    } else {
+        ui.key("root").child("shell-top").child("workspace-canvas")
+    }
+}
+
+priv fn assert_cef_matches_rendered_iosurf(
+    mut app: SlatApp,
+    mut shell: ui.FakeShell,
+    outline: ui.OutlineText,
+    mut w: ui.Scene<SlatMsg>,
+    win_w: f32,
+    win_h: f32,
+    stage: str,
+) needs { std.sys.Stdio } {
+    let sp = app.workspace.active_space_view()
+    for i in 0u64..sp.slats.len() {
+        let sid = sp.slats[i].id
+        let _ = app.surface_slots.ensure_slot(sid)
+        let _ = app.surface_slots.record_frame(sid, 1u64, 1200u32, 800u32)
+    }
+
+    w.invalidate()
+    let _ = step_slat_outline(app, mut shell, outline, mut w)
+    assert_zero_layout_lint(w, stage)
+
+    let (exp_ws_w, exp_ws_h) = app.workspace_size_for_window(win_w, win_h)
+    assert (app.last_viewport_w - exp_ws_w).abs() < 0.01f32
+    assert (app.last_viewport_h - exp_ws_h).abs() < 0.01f32
+
+    let (rects, _) = app.active_layout_rects(exp_ws_w, exp_ws_h)
+    let canvas = workspace_canvas_key(app, win_w)
+    let checked: u64 = 0u64
+    for idx in 0u64..rects.len() {
+        let rect = rects[idx]
+        if !rect.visible {
+            continue
+        }
+        let img_id = canvas.child("slat-pos").index(idx).child("slat-card").child("slat-surface").child("iosurf")
+        let .Some(img_rect) = w.rect_of(img_id) else {
+            continue
+        }
+        let .Some((cef_vis, cef_w, cef_h)) = latest_cef_viewport_for(app, rect.slat_id) else {
+            assert false
+            return
+        }
+        assert cef_vis
+        assert (cef_w - img_rect.w).abs() < 0.01f32
+        assert (cef_h - img_rect.h).abs() < 0.01f32
+        let rendered_aspect = img_rect.w / img_rect.h
+        let cef_aspect = cef_w / cef_h
+        assert ((rendered_aspect / cef_aspect) - 1.0f32).abs() < 0.001f32
+        checked = checked + 1u64
+    }
+    assert checked > 0u64
+}
+
+test "viewport aspect ratio: CEF SetVisibility matches rendered iosurf 1:1 across all themes, rails, layouts, and resizes" {
+    provide { std.sys.Host, slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, SlatMacSys, SlatMacPlatformFake(FakeMacConfig {}) } {
+        let app = make_test_app()?
+        defer app.close()
+
+        let win_w = 1566.0f32
+        let win_h = 978.0f32
+        let w = ui.Scene.open<SlatMsg>(4096u64, win_w, win_h)
+        let shell = ui.FakeShell {}
+        let outline = ui.OutlineText {}
+
+        sync_app_window_size(mut app, win_w, win_h)
+
+        // Open 3 Strip Slats with mixed presets (Half, ThreeQuarter, Full) and pan so left/right slats peek.
+        let _ = app.open_slat("https://rain.srcery.computer/docs/")
+        let _ = app.open_slat("https://www.google.com/search?q=blood")
+        app.workspace.spaces[0].slats[0].width_preset = .Half
+        app.workspace.spaces[0].slats[1].width_preset = .ThreeQuarter
+        app.workspace.spaces[0].slats[2].width_preset = .Full
+        app.focus_slat(app.workspace.spaces[0].slats[1].id)
+        app.workspace.spaces[0].strip_scroll_x = 320.0f32
+        app.target_strip_scroll_x = 320.0f32
+        app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
+
+        // Exact PR #2 regression sequence: switch between all 3 themes WITHOUT resizing the window.
+        let theme_seq: [slat_core.ThemePreset; 4] = [
+            .EditorialAtelier,
+            .QuietStudio,
+            .ExecutiveObsidian,
+            .EditorialAtelier,
+        ]
+        for ti in 0u64..4u64 {
+            let preset = theme_seq[ti]
+            app.set_theme_preset(preset)
+            assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, win_w, win_h, "strip-preset-${preset.label()}")
+        }
+
+        // Toggle sidebar collapsed/expanded in Left mode and Executive Obsidian hybrid mode.
+        app.set_theme_preset(.EditorialAtelier)
+        app.toggle_sidebar_collapsed()
+        assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, win_w, win_h, "strip-editorial-collapsed")
+        app.toggle_sidebar_collapsed()
+        assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, win_w, win_h, "strip-editorial-expanded")
+
+        app.set_theme_preset(.ExecutiveObsidian)
+        assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, win_w, win_h, "strip-obsidian-hybrid")
+        app.toggle_sidebar_collapsed()
+        assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, win_w, win_h, "strip-obsidian-hybrid-hidden")
+        app.toggle_sidebar_collapsed()
+
+        // Explicit Top <-> Left rail switches on Quiet Studio.
+        app.set_theme_preset(.QuietStudio)
+        app.set_rail_position(.Left)
+        assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, win_w, win_h, "strip-quiet-left")
+        app.set_rail_position(.Top)
+        assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, win_w, win_h, "strip-quiet-top")
+
+        // Tile mode with 1, 2, 3, and 4 Slats across all 3 themes.
+        let _ = app.open_slat("https://github.com/")
+        app.workspace.spaces[0].layout_mode = .Tile
+        for pi in 0u64..3u64 {
+            let preset = slat_core.THEME_PRESET_ALL[pi]
+            app.set_theme_preset(preset)
+            assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, win_w, win_h, "tile4-${preset.label()}")
+        }
+        // Close down from 4 -> 3 -> 2 -> 1 Slats in Tile mode and verify every layout tier.
+        while app.workspace.spaces[0].slats.len() > 1u64 {
+            let last_id = app.workspace.spaces[0].slats[app.workspace.spaces[0].slats.len() - 1u64].id
+            app.close_slat_by_id(last_id)
+            let cnt = app.workspace.spaces[0].slats.len()
+            assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, win_w, win_h, "tile-${cnt}")
+        }
+
+        // Window resize across narrow auto-collapse threshold (640x700) and back to wide (1440x900).
+        app.set_theme_preset(.EditorialAtelier)
+        let resize_narrow = ui.engine.HostEvent {
+            kind: ui.engine.EV_RESIZE,
+            mods: 0u32,
+            a: 640 * 16,
+            b: 700 * 16,
+            t_ns: 10_000_000u64,
+        }
+        assert dispatch_live_host_event(mut app, mut w, resize_narrow)
+        assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, 640.0f32, 700.0f32, "resize-narrow-640x700")
+
+        let resize_wide = ui.engine.HostEvent {
+            kind: ui.engine.EV_RESIZE,
+            mods: 0u32,
+            a: 1440 * 16,
+            b: 900 * 16,
+            t_ns: 20_000_000u64,
+        }
+        assert dispatch_live_host_event(mut app, mut w, resize_wide)
+        assert_cef_matches_rendered_iosurf(mut app, mut shell, outline, mut w, 1440.0f32, 900.0f32, "resize-wide-1440x900")
+    }
+}

@@ -102,9 +102,7 @@ pub fn draw_slat_with_inset(app: SlatApp, titlebar_inset: f32, mut v: ui.View<Sl
         clip_children: true,
     })
 
-    let (rail_left, rail_top) = app.active_rail_insets(vp.w)
-    let ws_w = slat_core.f32_max(vp.w - rail_left, 1.0f32)
-    let ws_h = slat_core.f32_max(vp.h - rail_top, 1.0f32)
+    let (ws_w, ws_h) = app.workspace_size_for_window(vp.w, vp.h)
     let (rects, pagination_pill) = app.active_layout_rects(ws_w, ws_h)
 
     v.stack("root", ui.Box {
@@ -249,12 +247,17 @@ pub fn decode_resize_event(ev: ui.engine.HostEvent) -> Option<(f32, f32)> {
     }
 }
 
+/// Reads the current window display backing scale factor, falling back to 2.0 on headless/unknown displays.
+priv fn window_backing_scale(sh: ui.Window) -> f32 needs { ui.WindowHost } {
+    match sh.window_display() {
+        .Some(dm) => if dm.scale > 0.0f32 { dm.scale } else { 2.0f32 }
+        .None => 2.0f32
+    }
+}
+
 /// Syncs `app`'s workspace viewport from full logical window dimensions `(win_w, win_h)`.
 pub fn sync_app_window_size(mut app: SlatApp, win_w: f32, win_h: f32) {
-    let rw = slat_core.f32_max(win_w, 1.0f32)
-    let rh = slat_core.f32_max(win_h, 1.0f32)
-    let (rl, rt) = app.active_rail_insets(rw)
-    app.sync_viewport(slat_core.f32_max(rw - rl, 1.0f32), slat_core.f32_max(rh - rt, 1.0f32), 2.0f32)
+    app.sync_window_size(win_w, win_h, app.last_scale)
 }
 
 /// Returns true when a text field modal (Omnibar, Find bar, Library, Space Manager, or non-recording Settings) owns keyboard input.
@@ -519,13 +522,9 @@ pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) ->
     }
 
     let w = ui.Scene.open<SlatMsg>(4096u64, INITIAL_WINDOW_W, INITIAL_WINDOW_H)
-    let (init_rl, init_rt) = app.active_rail_insets(INITIAL_WINDOW_W)
+    let (init_rl, _) = app.active_rail_insets(INITIAL_WINDOW_W)
     sh.core.sidebar_w = if init_pal.sidebar_material is .Some(_) { init_rl } else { 0.0f32 }
-    app.sync_viewport(
-        slat_core.f32_max(INITIAL_WINDOW_W - init_rl, 1.0f32),
-        slat_core.f32_max(INITIAL_WINDOW_H - init_rt, 1.0f32),
-        2.0f32,
-    )
+    app.sync_window_size(INITIAL_WINDOW_W, INITIAL_WINDOW_H, window_backing_scale(sh))
     let init_kind = step_slat_host(app, mut sh, mut w)
     let _ = sh.present(mut w, init_kind, w.wants_frame())
 
@@ -554,7 +553,6 @@ pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) ->
         let outline = ui.OutlineText {}
         let last_ui_theme = init_theme
         let last_glass = init_glass
-        let cur_win_w = INITIAL_WINDOW_W
 
         let running = true
         while running && !app.quit_requested {
@@ -582,8 +580,7 @@ pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) ->
                     }
                 } else if ev.kind == ui.engine.EV_RESIZE {
                     if decode_resize_event(ev) is .Some((rw, rh)) {
-                        cur_win_w = rw
-                        sync_app_window_size(mut app, rw, rh)
+                        app.sync_window_size(rw, rh, window_backing_scale(sh))
                     }
                     let _ = route_slat_event(mut app, mut sh, mut w, ev)
                     let _ = SlatMacPlatform.configure_window_chrome()
@@ -630,7 +627,9 @@ pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) ->
             if app.step_strip_scroll_animation() {
                 need_rebuild = true
             }
-            if sync_window_effects(mut app, mut sh, mut w, mut last_ui_theme, mut last_glass, cur_win_w) {
+            let live_vp = w.vp()
+            app.sync_window_size(live_vp.w, live_vp.h, window_backing_scale(sh))
+            if sync_window_effects(mut app, mut sh, mut w, mut last_ui_theme, mut last_glass, app.last_window_w) {
                 need_rebuild = true
             }
 
