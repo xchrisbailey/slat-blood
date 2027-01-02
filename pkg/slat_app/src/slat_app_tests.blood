@@ -31,14 +31,14 @@ priv fn assert_zero_layout_lint(w: ui.Scene<SlatMsg>, label: str) needs { std.sy
 // 1. Theme Engine Tests
 // ---------------------------------------------------------------------------
 
-test "theme: all 5 presets x light/dark x accents resolve cleanly" {
-    let presets: [slat_core.ThemePreset; 5] = [
-        .Classic, .NeoTokyo, .MacOsGlass, .PaperStudio, .SpatialAurora
+test "theme: all 3 modernized presets x light/dark x accents + glass knobs resolve cleanly" {
+    let presets: [slat_core.ThemePreset; 3] = [
+        .QuietStudio, .EditorialAtelier, .ExecutiveObsidian
     ]
     let accents: [slat_core.AccentColor; 6] = [
         .Blue, .Indigo, .Emerald, .Amber, .Rose, .Graphite
     ]
-    for pi in 0u64..5u64 {
+    for pi in 0u64..3u64 {
         let preset = presets[pi]
         let (sw_bg, sw_ac) = ThemePalette.preset_swatch(preset)
         assert sw_bg.a > 0.5f32
@@ -57,42 +57,45 @@ test "theme: all 5 presets x light/dark x accents resolve cleanly" {
             let _ = dark_pal.shell_gradient_for_space(1u64)
             let _ = dark_pal.slat_shadow(true)
             let _ = dark_pal.slat_shadow(false)
+            let _ = dark_pal.glass_knobs()
+            let _ = light_pal.glass_knobs()
         }
     }
 
-    let neo = ThemePalette.for_appearance(.NeoTokyo, .Dark, .Blue, .Regular, .Rounded, true)
-    assert neo.focus_style == .NeonGlow
-    assert neo.bottom_dock == .None
-    assert !neo.friendly_labels
+    let quiet = ThemePalette.for_appearance(.QuietStudio, .System, .Blue, .Regular, .Soft, true)
+    assert !quiet.is_dark
+    assert quiet.focus_style == .AppleRing
+    assert quiet.bottom_dock == .StripDots
+    assert quiet.friendly_labels
+    assert quiet.glass_knobs().glass_opacity > 0.5f32
 
-    let glass = ThemePalette.for_appearance(.MacOsGlass, .Light, .Blue, .Regular, .Rounded, false)
-    assert glass.focus_style == .AppleRing
-    assert glass.bottom_dock == .StripDots
-    assert glass.friendly_labels
+    let editorial = ThemePalette.for_appearance(.EditorialAtelier, .System, .Amber, .Regular, .Soft, true)
+    assert !editorial.is_dark
+    assert editorial.focus_style == .TopStripe
+    assert editorial.bottom_dock == .None
+    assert editorial.focus_stripe_color is .Some(_)
+    assert editorial.focus_stripe_end is .Some(_)
+    assert editorial.glass_knobs().glass_opacity == 0.0f32
 
-    let paper = ThemePalette.for_appearance(.PaperStudio, .Light, .Amber, .Regular, .Rounded, false)
-    assert paper.focus_style == .TopStripe
-    assert paper.bottom_dock == .CommandPill
-    assert paper.focus_stripe_color is .Some(_)
-
-    let aurora = ThemePalette.for_appearance(.SpatialAurora, .Dark, .Indigo, .Regular, .Rounded, true)
-    assert aurora.focus_style == .AuroraRim
-    assert aurora.shell_gradient_for_space(0u64) is .Some(_)
-    assert aurora.shell_gradient_for_space(1u64) is .Some(_)
-    assert aurora.shell_gradient_for_space(2u64) is .Some(_)
+    let obsidian = ThemePalette.for_appearance(.ExecutiveObsidian, .System, .Indigo, .Regular, .Soft, false)
+    assert obsidian.is_dark
+    assert obsidian.focus_style == .Hairline
+    assert obsidian.bottom_dock == .None
+    assert !obsidian.friendly_labels
+    assert obsidian.glass_knobs().glass_opacity > 0.5f32
 }
 
 test "theme: palette cache reuses entry and invalidates on change" {
     let cache = ThemePaletteCache.new()
-    let p1 = cache.resolve(.Classic, .Dark, .Blue, .Regular, .Rounded, true)
+    let p1 = cache.resolve(.QuietStudio, .System, .Blue, .Regular, .Soft, true)
     assert cache.key is .Some(_)
-    let p2 = cache.resolve(.Classic, .Dark, .Blue, .Regular, .Rounded, true)
+    let p2 = cache.resolve(.QuietStudio, .System, .Blue, .Regular, .Soft, true)
     assert p1.bg == p2.bg
     assert p1.accent == p2.accent
 
-    let p3 = cache.resolve(.PaperStudio, .Light, .Amber, .Regular, .Rounded, false)
-    assert p3.preset == .PaperStudio
-    assert !p3.is_dark
+    let p3 = cache.resolve(.ExecutiveObsidian, .Dark, .Indigo, .Regular, .Soft, true)
+    assert p3.preset == .ExecutiveObsidian
+    assert p3.is_dark
     assert p3.bg != p1.bg
 }
 
@@ -119,13 +122,20 @@ test "chrome: url_host fast-path matches WHATWG url host extraction" {
     assert url_host("") == ""
 }
 
-test "chrome: mode_label respects friendly_labels" {
-    let tech = ThemePalette.for_appearance(.Classic, .Dark, .Blue, .Regular, .Rounded, true)
-    let friendly = ThemePalette.for_appearance(.PaperStudio, .Light, .Amber, .Regular, .Rounded, false)
+test "chrome: mode_label and url_host_and_path work cleanly" {
+    let tech = ThemePalette.for_appearance(.ExecutiveObsidian, .Dark, .Indigo, .Regular, .Soft, true)
+    let friendly = ThemePalette.for_appearance(.EditorialAtelier, .Light, .Amber, .Regular, .Soft, false)
     assert mode_label(.Normal, tech) == "NORMAL"
     assert mode_label(.Normal, friendly) == "Browse"
     assert mode_label(.Hint, tech) == "HINT"
     assert mode_label(.Hint, friendly) == "Link Hints"
+
+    let (h1, p1) = url_host_and_path("https://linear.app/slat/issue/DES-142")
+    assert h1 == "linear.app" && p1 == "/slat/issue/DES-142"
+    let (h2, p2) = url_host_and_path("https://github.com/")
+    assert h2 == "github.com" && p2 == ""
+    assert host_monogram("PR", "github.com") == "GH"
+    assert host_monogram("Linear", "linear.app") == "L"
 }
 
 // ---------------------------------------------------------------------------
@@ -248,9 +258,16 @@ test "state: spaces, slats, commands, layout toggle, and strip pan" {
         app.submit_omnibar(":strip")
         assert app.workspace.active_space_view().layout_mode == .Strip
 
-        // :theme and :rail update config
+        // :theme accepts both legacy and new names, and :rail / :sidebar update config
         app.submit_omnibar(":theme neo-tokyo")
-        assert app.config.theme_preset == .NeoTokyo
+        assert app.config.theme_preset == .ExecutiveObsidian
+        assert app.has_hybrid_icon_rail(1360.0f32)
+        app.submit_omnibar(":theme editorial")
+        assert app.config.theme_preset == .EditorialAtelier
+        assert app.config.rail_position == .Left
+        app.submit_omnibar(":theme quiet-studio")
+        assert app.config.theme_preset == .QuietStudio
+        assert app.config.rail_position == .Top
         app.submit_omnibar(":rail left")
         assert app.config.rail_position == .Left
         app.submit_omnibar(":sidebar")
@@ -374,7 +391,7 @@ test "state: deadbolt autofill, save banner, passkey prompt, and devtools persis
 // 7. Headless pkg/ui Render & Zero-Overflow Layout Lint Tests
 // ---------------------------------------------------------------------------
 
-test "ui: all 5 theme presets render top rail + strip/tile workspace with zero layout lint findings" {
+test "ui: all 3 modernized theme presets render default shell + strip/tile workspace with zero layout lint findings" {
     provide { std.sys.Host, slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, SlatMacSys, SlatMacPlatformFake(FakeMacConfig {}) } {
         let app = make_test_app()?
         defer app.close()
@@ -388,26 +405,77 @@ test "ui: all 5 theme presets render top rail + strip/tile workspace with zero l
         let shell = ui.FakeShell {}
         let outline = ui.OutlineText {}
 
-        let presets: [slat_core.ThemePreset; 5] = [
-            .Classic, .NeoTokyo, .MacOsGlass, .PaperStudio, .SpatialAurora
+        let presets: [slat_core.ThemePreset; 3] = [
+            .QuietStudio, .EditorialAtelier, .ExecutiveObsidian
         ]
-        for i in 0u64..5u64 {
-            app.config.theme_preset = presets[i]
-            app.config.rail_position = .Top
+        for i in 0u64..3u64 {
+            app.set_theme_preset(presets[i])
             // Strip mode
             app.submit_omnibar(":strip")
             w.invalidate()
             let _ = step_slat_outline(app, mut shell, outline, mut w)
             assert shell.presented > 0u64
             assert shell.quads > 0u64
-            assert_zero_layout_lint(w, "top-strip-preset-${i}")
+            assert_zero_layout_lint(w, "default-strip-preset-${i}")
 
             // Tile mode
             app.submit_omnibar(":tile")
             w.invalidate()
             let _ = step_slat_outline(app, mut shell, outline, mut w)
-            assert_zero_layout_lint(w, "top-tile-preset-${i}")
+            assert_zero_layout_lint(w, "default-tile-preset-${i}")
         }
+
+        // Verify Quiet Studio floating bottom Strip pill renders with overlay + QUAD_FROST
+        app.set_theme_preset(.QuietStudio)
+        app.submit_omnibar(":strip")
+        let hsh = ui.Window.headless(ui.tokens.Theme.Light)
+        let hw = ui.Scene.open<SlatMsg>(4096u64, INITIAL_WINDOW_W, INITIAL_WINDOW_H)
+        let _ = hw.step_with((), mut hsh, outline, { _u, mut v => draw_slat(app, mut v) })
+        let has_frosted_overlay = for q in hsh.core.fb.quads {
+            if (q.flags & ui.engine.QUAD_OVERLAY) != 0u32 && (q.flags & ui.engine.QUAD_FROST) != 0u32 {
+                break true
+            }
+        } else { false }
+        assert has_frosted_overlay
+
+        // NORMAL mode badge must be hidden in Normal mode and shown in non-Normal modes
+        let mode_pill_id = ui.key("root")
+            .child("shell-top")
+            .child("space-rail-wrap")
+            .child("space-rail")
+            .child("right-pills")
+            .child("input-mode-pill")
+        assert hw.rect_of(mode_pill_id).is_none()
+        app.input_mode = .PassThrough
+        hw.invalidate()
+        let _ = hw.step_with((), mut hsh, outline, { _u, mut v => draw_slat(app, mut v) })
+        assert hw.rect_of(mode_pill_id).is_some()
+        app.input_mode = .Normal
+
+        // Executive Obsidian renders hybrid 44pt top bar + 52pt left Space icon rail simultaneously
+        app.set_theme_preset(.ExecutiveObsidian)
+        hw.invalidate()
+        let _ = hw.step_with((), mut hsh, outline, { _u, mut v => draw_slat(app, mut v) })
+        let exec_rail_id = ui.key("root")
+            .child("shell-top")
+            .child("shell-hybrid-body")
+            .child("exec-icon-rail-wrap")
+            .child("exec-icon-rail")
+        let .Some(exec_rail_rect) = hw.rect_of(exec_rail_id) else { assert false; return }
+        assert exec_rail_rect.w > 48.0f32 && exec_rail_rect.w <= SIDEBAR_WIDTH_COLLAPSED
+        assert_zero_layout_lint(hw, "executive-obsidian-hybrid")
+
+        // Cycling width preset on focused Slat via SlatMsg works
+        let .Some(fid) = app.workspace.active_space_view().focused_slat else { assert false; return }
+        let before_preset = app.workspace.active_space_view().slats[0u64].width_preset
+        app.reduce_msg(.CycleWidthPresetForSlat(fid))
+        let .Some((si, li)) = app.workspace.find_slat(fid) else { assert false; return }
+        assert app.workspace.spaces[si].slats[li].width_preset == before_preset.next()
+
+        // Default Config serializes to Rust-compatible wire strings
+        let default_toml = slat_core.Config.default().to_toml()
+        assert default_toml.contains("theme_preset = \"mac_os_glass\"")
+        assert default_toml.contains("rail_position = \"top\"")
     }
 }
 
@@ -720,7 +788,8 @@ test "strip preserves live page width across both edges with two and three Slats
         let w = ui.Scene.open<SlatMsg>(4096u64, INITIAL_WINDOW_W, INITIAL_WINDOW_H)
         let shell = ui.FakeShell {}
         let outline = ui.OutlineText {}
-        let gap = app.config.slat_gap.pts()
+        let pad = app.config.window_padding.pts()
+        let right_inset = app.strip_right_inset()
         let canvas = ui.key("root").child("shell-top").child("workspace-canvas")
         for count in 2u64..=3u64 {
             let _ = app.open_slat("https://example.org/")
@@ -742,11 +811,11 @@ test "strip preserves live page width across both edges with two and three Slats
                     assert false
                     return
                 }
-                assert bounds.y == rail_top && bounds.y + bounds.h == INITIAL_WINDOW_H
+                assert bounds.y == rail_top + pad && bounds.y + bounds.h == INITIAL_WINDOW_H - pad
                 if i == 0 {
-                    assert bounds.x == 0.0f32
+                    assert bounds.x == pad
                 } else {
-                    assert bounds.x + bounds.w == INITIAL_WINDOW_W - gap
+                    assert bounds.x + bounds.w == INITIAL_WINDOW_W - right_inset
                 }
                 let id = card.child("slat-surface").child("iosurf")
                 let .Some(image) = w.rect_of(id) else {
@@ -762,7 +831,7 @@ test "strip preserves live page width across both edges with two and three Slats
             app.workspace.spaces[0].strip_scroll_x = app.target_strip_scroll_x
             let (focused, _) = app.active_layout_rects(INITIAL_WINDOW_W, INITIAL_WINDOW_H - rail_top)
             let last = focused[count - 1]
-            assert last.focused && last.x + last.width == INITIAL_WINDOW_W - gap
+            assert last.focused && last.x + last.width == INITIAL_WINDOW_W - right_inset
         }
     }
 }

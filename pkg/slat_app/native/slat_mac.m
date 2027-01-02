@@ -212,7 +212,7 @@ int32_t slat_mac_configure_window_chrome(void) {
         if (win.movableByWindowBackground) {
             win.movableByWindowBackground = NO;
         }
-        position_traffic_lights(win, 12.0, 10.0);
+        position_traffic_lights(win, 16.0, 15.0);
         return 1;
     }
 }

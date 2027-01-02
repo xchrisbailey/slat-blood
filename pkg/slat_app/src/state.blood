@@ -381,7 +381,7 @@ priv fn SlatApp.create_slat_in_engine(
         slat_id,
         url: url.clone(),
         width_pt: slat_core.f32_max(vw, 1.0f32),
-        height_pt: slat_core.f32_max(vh - SLAT_HEADER_HEIGHT, 1.0f32),
+        height_pt: slat_core.f32_max(vh - app.slat_header_height(), 1.0f32),
         scale,
         container_id: move container_id,
     })
@@ -531,10 +531,11 @@ pub fn SlatApp.sync_visibility(mut app: SlatApp, vw: f32, vh: f32, scale: f32) {
     let active_space_id = app.workspace.active_space
     let (rects, _) = app.active_layout_rects(vw, vh)
 
+    let hdr_h = app.slat_header_height()
     for rect in rects {
         let visible = rect.visible || rect.preload
         let w_pt = slat_core.f32_max(rect.width, 1.0f32)
-        let h_pt = slat_core.f32_max(rect.height - SLAT_HEADER_HEIGHT, 1.0f32)
+        let h_pt = slat_core.f32_max(rect.height - hdr_h, 1.0f32)
         let entry = VisibilityCacheEntry {
             slat_id: rect.slat_id,
             visible,
@@ -553,7 +554,7 @@ pub fn SlatApp.sync_visibility(mut app: SlatApp, vw: f32, vh: f32, scale: f32) {
     }
 
     let inactive_w = slat_core.f32_max(vw, 1.0f32)
-    let inactive_h = slat_core.f32_max(vh - SLAT_HEADER_HEIGHT, 1.0f32)
+    let inactive_h = slat_core.f32_max(vh - hdr_h, 1.0f32)
     let inactive_w_u = slat_core.f32_max(std.f32.round(inactive_w), 1.0f32).to_u32()
     let inactive_h_u = slat_core.f32_max(std.f32.round(inactive_h), 1.0f32).to_u32()
     let inactive_ids: Vec<slat_core.SlatId> = []
@@ -991,7 +992,7 @@ pub fn SlatApp.run_command(
         } else if slat_core.ThemePreset.parse_cli(lower) is .Some(preset) {
             app.set_theme_preset(preset)
         } else {
-            app.status_notice = .Some("Themes: classic, neo-tokyo, macos, studio, aurora, light, dark, system")
+            app.status_notice = .Some("Themes: quiet-studio, editorial, obsidian, light, dark, system")
         }
         return
     }
@@ -2673,10 +2674,39 @@ pub fn SlatApp.persist_config(mut app: SlatApp, success_msg: str) needs { std.sy
     }
 }
 
-/// Returns `(left_inset, top_inset)` occupied by the active navigation rail.
+/// Returns true when Executive Obsidian's hybrid 44pt top bar + 52pt left Space icon rail is active.
+pub fn SlatApp.has_hybrid_icon_rail(app: SlatApp, win_w: f32) -> bool {
+    app.config.rail_position == .Top
+        && app.config.theme_preset == .ExecutiveObsidian
+        && !app.config.sidebar_collapsed
+        && win_w >= 680.0f32
+}
+
+/// Height of the active top bar in logical points (44pt in Executive Obsidian, 48pt otherwise).
+pub fn SlatApp.top_bar_height(app: SlatApp) -> f32 {
+    if app.config.theme_preset == .ExecutiveObsidian {
+        EXEC_TOP_BAR_HEIGHT
+    } else {
+        SPACE_RAIL_HEIGHT
+    }
+}
+
+/// Height of each Slat card header in logical points (36pt in Quiet Studio, 34pt in Editorial/Obsidian).
+pub fn SlatApp.slat_header_height(app: SlatApp) -> f32 {
+    if app.config.theme_preset == .QuietStudio {
+        SLAT_HEADER_HEIGHT
+    } else {
+        SLAT_HEADER_HEIGHT_COMPACT
+    }
+}
+
+/// Returns `(left_inset, top_inset)` occupied by the active navigation rail(s).
 pub fn SlatApp.active_rail_insets(app: SlatApp, win_w: f32) -> (f32, f32) {
     match app.config.rail_position {
-        .Top => (0.0f32, SPACE_RAIL_HEIGHT)
+        .Top => {
+            let left = if app.has_hybrid_icon_rail(win_w) { SIDEBAR_WIDTH_COLLAPSED } else { 0.0f32 }
+            (left, app.top_bar_height())
+        }
         .Left => {
             let collapsed = app.config.sidebar_collapsed || win_w < 680.0f32
             let w = if collapsed { SIDEBAR_WIDTH_COLLAPSED } else { SIDEBAR_WIDTH_EXPANDED }
@@ -2722,6 +2752,15 @@ pub fn SlatApp.set_rail_position(mut app: SlatApp, position: slat_core.RailPosit
 }
 
 pub fn SlatApp.toggle_sidebar_collapsed(mut app: SlatApp) needs { std.sys.Fs } {
+    if app.config.rail_position == .Top && app.config.theme_preset == .ExecutiveObsidian {
+        app.config.sidebar_collapsed = !app.config.sidebar_collapsed
+        app.reframe_strip_to_focused()
+        app.sync_visibility(app.last_viewport_w, app.last_viewport_h, app.last_scale)
+        let msg = if app.config.sidebar_collapsed { "Space rail hidden" } else { "Space rail shown" }
+        app.status_notice = .Some(msg.clone())
+        app.persist_config(msg)
+        return
+    }
     if app.config.rail_position == .Top {
         app.set_rail_position(.Left)
         return
@@ -3207,12 +3246,13 @@ pub fn SlatApp.open_context_menu(mut app: SlatApp, ctx: slat_ipc.ContextMenuCont
     }
     let (left_off, top_off) = app.active_rail_insets(app.last_viewport_w + SIDEBAR_WIDTH_EXPANDED)
     let (rects, _) = app.active_layout_rects(app.last_viewport_w, app.last_viewport_h)
+    let hdr_h = app.slat_header_height()
     let anchor_x = left_off + ctx.x
-    let anchor_y = top_off + SLAT_HEADER_HEIGHT + ctx.y
+    let anchor_y = top_off + hdr_h + ctx.y
     for r in rects {
         if r.slat_id == ctx.slat_id {
             anchor_x = left_off + r.x + ctx.x
-            anchor_y = top_off + r.y + SLAT_HEADER_HEIGHT + ctx.y
+            anchor_y = top_off + r.y + hdr_h + ctx.y
             break
         }
     }
@@ -3355,11 +3395,12 @@ pub fn SlatApp.open_or_inspect_devtools(
     app.reframe_strip_to_focused()
     let (rects, _) = app.active_layout_rects(vw, vh)
     let width_pt = slat_core.f32_max(vw, 1.0f32)
-    let height_pt = slat_core.f32_max(vh - SLAT_HEADER_HEIGHT, 1.0f32)
+    let hdr_h = app.slat_header_height()
+    let height_pt = slat_core.f32_max(vh - hdr_h, 1.0f32)
     for r in rects {
         if r.slat_id == dt_id {
             width_pt = slat_core.f32_max(r.width, 1.0f32)
-            height_pt = slat_core.f32_max(r.height - SLAT_HEADER_HEIGHT, 1.0f32)
+            height_pt = slat_core.f32_max(r.height - hdr_h, 1.0f32)
             break
         }
     }
@@ -4088,6 +4129,10 @@ pub fn SlatApp.reduce_msg(
         .StartWindowDrag => app.pending_window_drag = true
         .FocusSlat(sid) => app.focus_slat(sid)
         .CloseSlat(sid) => app.close_slat_by_id(sid)
+        .CycleWidthPresetForSlat(sid) => {
+            app.focus_slat(sid)
+            let _ = app.dispatch_action(.CycleWidthPreset)
+        }
         .ToggleBookmarkForSlat(sid) => app.toggle_bookmark_for_slat(sid)
         .OpenDeadboltForSlat(sid) => {
             app.focus_slat(sid)

@@ -25,115 +25,118 @@ pub fn ThemeMode.from_str(raw: str) -> Option<ThemeMode> {
 }
 
 /// Curated visual theme preset for Slat's native chrome.
+/// Serializes to Rust Slat-compatible `theme_preset` wire names (`mac_os_glass`,
+/// `paper_studio`, `neo_tokyo`) while accepting both modernized and legacy names on parse.
 @derive(Copy, Eq, Hash, Show)
 pub enum ThemePreset {
-    Classic,
-    NeoTokyo,
-    MacOsGlass,
-    PaperStudio,
-    SpatialAurora,
+    QuietStudio,
+    EditorialAtelier,
+    ExecutiveObsidian,
 }
 
-pub const THEME_PRESET_ALL: [ThemePreset; 5] = [
-    .Classic,
-    .NeoTokyo,
-    .MacOsGlass,
-    .PaperStudio,
-    .SpatialAurora,
+pub const THEME_PRESET_ALL: [ThemePreset; 3] = [
+    .QuietStudio,
+    .EditorialAtelier,
+    .ExecutiveObsidian,
 ]
 
 pub fn ThemePreset.label(p: ThemePreset) -> str {
     match p {
-        .Classic => "Classic",
-        .NeoTokyo => "Neo-Tokyo",
-        .MacOsGlass => "macOS Glass",
-        .PaperStudio => "Paper Studio",
-        .SpatialAurora => "Spatial Aurora",
+        .QuietStudio => "Quiet Studio",
+        .EditorialAtelier => "Editorial Atelier",
+        .ExecutiveObsidian => "Executive Obsidian",
     }
 }
 
 pub fn ThemePreset.subtitle(p: ThemePreset) -> str {
     match p {
-        .Classic => "Minimal HUD",
-        .NeoTokyo => "Cyber-noir",
-        .MacOsGlass => "Liquid glass",
-        .PaperStudio => "Warm tactile",
-        .SpatialAurora => "Left rail",
+        .QuietStudio => "Native macOS",
+        .EditorialAtelier => "Warm stone",
+        .ExecutiveObsidian => "Calm dark",
     }
 }
 
+/// Returns a Rust Slat-compatible `config.toml` wire string (`mac_os_glass`, `paper_studio`, `neo_tokyo`).
 pub fn ThemePreset.as_str(p: ThemePreset) -> str {
     match p {
-        .Classic => "classic",
-        .NeoTokyo => "neo_tokyo",
-        .MacOsGlass => "mac_os_glass",
-        .PaperStudio => "paper_studio",
-        .SpatialAurora => "spatial_aurora",
+        .QuietStudio => "mac_os_glass",
+        .EditorialAtelier => "paper_studio",
+        .ExecutiveObsidian => "neo_tokyo",
     }
 }
 
+/// Parses both the 3 modernized theme names and all 5 legacy Rust Slat theme names/aliases.
 pub fn ThemePreset.parse_cli(raw: str) -> Option<ThemePreset> {
     let l = to_ascii_lower(raw.trim())
-    if l == "classic" || l == "vim" || l == "default" { return .Some(.Classic) }
-    if l == "neo-tokyo" || l == "neo_tokyo" || l == "neotokyo" || l == "cyber" || l == "cyberpunk" { return .Some(.NeoTokyo) }
-    if l == "macos" || l == "mac" || l == "macos-glass" || l == "macos_glass" || l == "mac_os_glass" || l == "liquid" || l == "glass" { return .Some(.MacOsGlass) }
-    if l == "studio" || l == "paper" || l == "paper-studio" || l == "paper_studio" || l == "warm" || l == "braun" { return .Some(.PaperStudio) }
-    if l == "aurora" || l == "spatial" || l == "spatial-aurora" || l == "spatial_aurora" || l == "arc" { return .Some(.SpatialAurora) }
+    if l == "quiet_studio" || l == "quiet-studio" || l == "quietstudio" || l == "quiet"
+        || l == "mac_os_glass" || l == "macos_glass" || l == "macos-glass" || l == "macos" || l == "mac"
+        || l == "liquid" || l == "glass" || l == "classic" || l == "vim" || l == "default"
+    {
+        return .Some(.QuietStudio)
+    }
+    if l == "editorial_atelier" || l == "editorial-atelier" || l == "editorialatelier"
+        || l == "editorial" || l == "atelier"
+        || l == "paper_studio" || l == "paper-studio" || l == "paper" || l == "studio"
+        || l == "warm" || l == "braun"
+    {
+        return .Some(.EditorialAtelier)
+    }
+    if l == "executive_obsidian" || l == "executive-obsidian" || l == "executiveobsidian"
+        || l == "executive" || l == "obsidian"
+        || l == "neo_tokyo" || l == "neo-tokyo" || l == "neotokyo" || l == "cyber" || l == "cyberpunk"
+        || l == "spatial_aurora" || l == "spatial-aurora" || l == "spatial" || l == "aurora" || l == "arc"
+    {
+        return .Some(.ExecutiveObsidian)
+    }
     .None
 }
 
-pub fn ThemePreset.resolve_dark(p: ThemePreset, mode: ThemeMode, system_dark: bool) -> bool {
+/// Resolves dark vs. light polarity under `ThemeMode`: explicit `Light`/`Dark` always wins,
+/// while `System` uses each theme's signature polarity (light for Quiet Studio & Editorial Atelier,
+/// dark for Executive Obsidian).
+pub fn ThemePreset.resolve_dark(p: ThemePreset, mode: ThemeMode, _system_dark: bool) -> bool {
     match mode {
         .Light => false,
         .Dark => true,
         .System => match p {
-            .NeoTokyo | .SpatialAurora => true,
-            .PaperStudio => false,
-            .Classic | .MacOsGlass => system_dark,
+            .QuietStudio | .EditorialAtelier => false,
+            .ExecutiveObsidian => true,
         },
     }
 }
 
 pub fn ThemePreset.default_ui_font(p: ThemePreset) -> UiFont {
-    match p {
-        .Classic => .OpenMono,
-        .NeoTokyo | .MacOsGlass | .PaperStudio | .SpatialAurora => .Geist,
-    }
+    let _ = p
+    .Geist
 }
 
 pub fn ThemePreset.default_rail_position(p: ThemePreset) -> RailPosition {
     match p {
-        .SpatialAurora => .Left,
-        .Classic | .NeoTokyo | .MacOsGlass | .PaperStudio => .Top,
+        .EditorialAtelier => .Left,
+        .QuietStudio | .ExecutiveObsidian => .Top,
     }
 }
 
 pub fn ThemePreset.default_corner_radius(p: ThemePreset) -> CornerRadius {
-    match p {
-        .Classic => .Rounded,
-        .NeoTokyo | .MacOsGlass | .PaperStudio | .SpatialAurora => .Soft,
-    }
+    let _ = p
+    .Soft
 }
 
 pub fn ThemePreset.default_window_padding(p: ThemePreset) -> WindowPadding {
-    match p {
-        .Classic => .None,
-        .NeoTokyo | .MacOsGlass | .PaperStudio | .SpatialAurora => .Cozy,
-    }
+    let _ = p
+    .Cozy
 }
 
 pub fn ThemePreset.default_slat_gap(p: ThemePreset) -> SlatGap {
-    match p {
-        .Classic => .Default,
-        .NeoTokyo | .MacOsGlass | .PaperStudio | .SpatialAurora => .Wide,
-    }
+    let _ = p
+    .Wide
 }
 
 pub fn ThemePreset.default_accent(p: ThemePreset) -> AccentColor {
     match p {
-        .Classic | .MacOsGlass | .NeoTokyo => .Blue,
-        .PaperStudio => .Amber,
-        .SpatialAurora => .Indigo,
+        .QuietStudio => .Blue,
+        .EditorialAtelier => .Amber,
+        .ExecutiveObsidian => .Indigo,
     }
 }
 
@@ -814,15 +817,15 @@ pub fn KeymapOverrides.reset_all(mut km: KeymapOverrides) {
 @derive(Eq, Show)
 pub struct Config {
     pub theme: ThemeMode = .System
-    pub theme_preset: ThemePreset = .Classic
+    pub theme_preset: ThemePreset = .QuietStudio
     pub rail_position: RailPosition = .Top
     pub sidebar_collapsed: bool = false
-    pub ui_font: UiFont = .OpenMono
+    pub ui_font: UiFont = .Geist
     pub font_size: UiFontSize = .Regular
     pub accent_color: AccentColor = .Blue
-    pub window_padding: WindowPadding = .None
-    pub slat_gap: SlatGap = .Default
-    pub corner_radius: CornerRadius = .Rounded
+    pub window_padding: WindowPadding = .Cozy
+    pub slat_gap: SlatGap = .Wide
+    pub corner_radius: CornerRadius = .Soft
     pub search_engine_url: str = "https://duckduckgo.com/?q={query}"
     pub default_new_slat_url: str = "https://duckduckgo.com"
     pub auto_update_filters: bool = false

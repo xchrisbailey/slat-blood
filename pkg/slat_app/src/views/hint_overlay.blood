@@ -11,12 +11,13 @@ pub fn draw_hint_overlay(
 ) {
     let .Some(session) = app.hint_session else { return }
 
+    let hdr_h = app.slat_header_height()
     let clamped_x = slat_core.f32_clamp(focused_rect.x, 0.0f32, slat_core.f32_max(vw - 32.0f32, 0.0f32))
-    let surface_top = slat_core.f32_clamp(focused_rect.y + SLAT_HEADER_HEIGHT, 0.0f32, slat_core.f32_max(vh - 24.0f32, 0.0f32))
+    let surface_top = slat_core.f32_clamp(focused_rect.y + hdr_h, 0.0f32, slat_core.f32_max(vh - 24.0f32, 0.0f32))
     let max_surface_w = slat_core.f32_max(vw - clamped_x, 32.0f32)
     let max_surface_h = slat_core.f32_max(vh - surface_top, 24.0f32)
     let surface_w = slat_core.f32_min(slat_core.f32_max(focused_rect.width, 32.0f32), max_surface_w)
-    let surface_h = slat_core.f32_min(slat_core.f32_max(focused_rect.height - SLAT_HEADER_HEIGHT, 24.0f32), max_surface_h)
+    let surface_h = slat_core.f32_min(slat_core.f32_max(focused_rect.height - hdr_h, 24.0f32), max_surface_h)
 
     let hint_font = pal.font_mono(11.0f32)
     let matched_st = v.style(ui.Style {

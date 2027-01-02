@@ -9,7 +9,7 @@ pub const INITIAL_WINDOW_W: f32 = 1360.0f32
 pub const INITIAL_WINDOW_H: f32 = 860.0f32
 
 /// Traffic-light clearance inset on macOS unified transparent titlebars.
-pub const MAC_TITLEBAR_INSET: f32 = 72.0f32
+pub const MAC_TITLEBAR_INSET: f32 = 76.0f32
 
 /// Persistence debounce interval (300 ms in nanoseconds).
 pub const PERSIST_DEBOUNCE_NS: i64 = 300_000_000i64
@@ -72,6 +72,17 @@ priv fn ui_theme_eq(a: ui.tokens.Theme, b: ui.tokens.Theme) -> bool {
     (a is ui.tokens.Theme.Dark) == (b is ui.tokens.Theme.Dark)
 }
 
+/// Compares two `ui.GlassKnobs` structs field-by-field (`GlassKnobs` is C-ABI `Copy`, not `Eq`).
+priv fn glass_knobs_eq(a: ui.GlassKnobs, b: ui.GlassKnobs) -> bool {
+    a.glass_opacity == b.glass_opacity
+        && a.frost_opacity == b.frost_opacity
+        && a.tint_alpha == b.tint_alpha
+        && a.corner_radius == b.corner_radius
+        && a.tint_rgb == b.tint_rgb
+        && a.style == b.style
+        && a.appearance == b.appearance
+}
+
 /// Top-level Blood `pkg/ui` scene builder for Slat.
 /// Uses `v.vp()` (never `v.width()`/`v.height()`) so live resize stays synchronous and
 /// `ui.lint_layout` passes with zero `ViewportRead` findings.
@@ -102,8 +113,9 @@ pub fn draw_slat_with_inset(app: SlatApp, titlebar_inset: f32, mut v: ui.View<Sl
         style: root_st,
     }) { mut v =>
         if app.config.rail_position == .Left {
+            let collapsed = app.config.sidebar_collapsed || vp.w < 680.0f32
             v.row("shell-left", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                draw_space_sidebar(app, pal, titlebar_inset, app.config.sidebar_collapsed, rects.view_of(), mut v)
+                draw_space_sidebar(app, pal, titlebar_inset, collapsed, rects.view_of(), mut v)
                 if app.overview.open {
                     draw_overview(app, pal, ws_w, ws_h, mut v)
                 } else {
@@ -111,9 +123,19 @@ pub fn draw_slat_with_inset(app: SlatApp, titlebar_inset: f32, mut v: ui.View<Sl
                 }
             }
         } else {
+            let hybrid_rail = app.has_hybrid_icon_rail(vp.w)
             v.col("shell-top", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 draw_space_rail(app, pal, titlebar_inset, vp.w, mut v)
-                if app.overview.open {
+                if hybrid_rail {
+                    v.row("shell-hybrid-body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        draw_executive_icon_rail(app, pal, mut v)
+                        if app.overview.open {
+                            draw_overview(app, pal, ws_w, ws_h, mut v)
+                        } else {
+                            draw_workspace(app, pal, rects.view_of(), pagination_pill, ws_w, ws_h, mut v)
+                        }
+                    }
+                } else if app.overview.open {
                     draw_overview(app, pal, ws_w, ws_h, mut v)
                 } else {
                     draw_workspace(app, pal, rects.view_of(), pagination_pill, ws_w, ws_h, mut v)
@@ -314,12 +336,14 @@ pub fn dispatch_live_host_event(
 }
 
 /// Syncs pending window-level side effects (focusing Omnibar/Find fields, font reload, window drag,
-/// native theme appearance, and debounced SQLite workspace persistence).
+/// native theme appearance, behind-window macOS glass & sidebar vibrancy, and debounced SQLite persistence).
 priv fn sync_window_effects(
     mut app: SlatApp,
     mut sh: ui.Window,
     mut w: ui.Scene<SlatMsg>,
     mut last_ui_theme: ui.tokens.Theme,
+    mut last_glass: ui.GlassKnobs,
+    win_w: f32,
 ) -> bool
     needs { ui.WindowHost, slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Unix, std.sys.Net, SlatMacPlatform, SlatMacSys }
 {
@@ -340,6 +364,21 @@ priv fn sync_window_effects(
     if !ui_theme_eq(want_theme, last_ui_theme) {
         let _ = sh.set_theme(want_theme)
         last_ui_theme = want_theme
+        changed = true
+    }
+
+    let pal = app.palette()
+    let want_glass = pal.glass_knobs()
+    if !glass_knobs_eq(want_glass, last_glass) {
+        let _ = sh.set_glass(want_glass)
+        last_glass = want_glass
+        changed = true
+    }
+
+    let (left_inset, _) = app.active_rail_insets(win_w)
+    let want_sidebar_w: f32 = if pal.sidebar_material is .Some(_) { left_inset } else { 0.0f32 }
+    if (sh.core.sidebar_w - want_sidebar_w).abs() > 0.5f32 {
+        sh.core.sidebar_w = want_sidebar_w
         changed = true
     }
 
@@ -446,6 +485,9 @@ pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) ->
 
     SlatMacPlatform.configure_window_chrome()
     sync_window_fonts(mut sh, app.config.ui_font)
+    let init_pal = app.palette()
+    let init_glass = init_pal.glass_knobs()
+    let _ = sh.set_glass(init_glass)
 
     let update_wake: Option<ui.FdWake> = if updates.wake_fd() >= 0 {
         sh.watch_fd(updates.wake_fd(), EV_UPDATE_WAKE)
@@ -478,6 +520,7 @@ pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) ->
 
     let w = ui.Scene.open<SlatMsg>(4096u64, INITIAL_WINDOW_W, INITIAL_WINDOW_H)
     let (init_rl, init_rt) = app.active_rail_insets(INITIAL_WINDOW_W)
+    sh.core.sidebar_w = if init_pal.sidebar_material is .Some(_) { init_rl } else { 0.0f32 }
     app.sync_viewport(
         slat_core.f32_max(INITIAL_WINDOW_W - init_rl, 1.0f32),
         slat_core.f32_max(INITIAL_WINDOW_H - init_rt, 1.0f32),
@@ -510,6 +553,8 @@ pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) ->
         let ev_buf: Vec<ui.engine.HostEvent> = Vec.filled(64u64, empty_ev)
         let outline = ui.OutlineText {}
         let last_ui_theme = init_theme
+        let last_glass = init_glass
+        let cur_win_w = INITIAL_WINDOW_W
 
         let running = true
         while running && !app.quit_requested {
@@ -537,6 +582,7 @@ pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) ->
                     }
                 } else if ev.kind == ui.engine.EV_RESIZE {
                     if decode_resize_event(ev) is .Some((rw, rh)) {
+                        cur_win_w = rw
                         sync_app_window_size(mut app, rw, rh)
                     }
                     let _ = route_slat_event(mut app, mut sh, mut w, ev)
@@ -584,7 +630,7 @@ pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) ->
             if app.step_strip_scroll_animation() {
                 need_rebuild = true
             }
-            if sync_window_effects(mut app, mut sh, mut w, mut last_ui_theme) {
+            if sync_window_effects(mut app, mut sh, mut w, mut last_ui_theme, mut last_glass, cur_win_w) {
                 need_rebuild = true
             }
 
