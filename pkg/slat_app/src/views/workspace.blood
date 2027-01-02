@@ -196,15 +196,7 @@ pub fn draw_workspace(
             let is_devtools = app.devtools_target_for(sid) is .Some(_)
             let starred = app.is_url_bookmarked(slat.url)
 
-            let border_w: f32 = if rect.focused {
-                match pal.focus_style {
-                    .AppleRing => 1.5f32
-                    .TopStripe => 1.0f32
-                    .Hairline => 1.0f32
-                }
-            } else {
-                1.0f32
-            }
+            let border_w = app.slat_border_width(rect.focused)
             let sh = pal.slat_shadow(rect.focused)
             let card_st = v.style(ui.Style {
                 bg: .Some(pal.surface),
@@ -231,12 +223,9 @@ pub fn draw_workspace(
 
             let has_top_stripe = rect.focused && pal.focus_style == .TopStripe && (pal.focus_stripe_color is .Some(_))
             let has_save_banner = if app.save_banner is .Some(b) { b.slat_id == sid } else { false }
-            let extra_chrome_h: f32 = (if has_top_stripe { 3.0f32 } else { 0.0f32 })
-                + (if has_save_banner { 35.0f32 } else { 0.0f32 })
             let surf_w = slat_core.f32_max(card_w - border_w * 2.0f32, 1.0f32)
-            let page_w = if is_strip { slat_core.f32_max(rect.width - border_w * 2.0f32, 1.0f32) } else { surf_w }
+            let (page_w, page_h) = app.slat_viewport_size(rect)
             let hidden_left = if is_strip { x0 - rect.x } else { 0.0f32 }
-            let surf_h = slat_core.f32_max(card_h - border_w * 2.0f32 - hdr_h - extra_chrome_h, 1.0f32)
 
             v.col_at("slat-pos", idx, ui.Box {
                 w: .Fill,
@@ -460,7 +449,7 @@ pub fn draw_workspace(
                                 v.text("crashed", elide_text("Slat renderer crashed — reloading...", crash_chars), err_st)
                             }
                         } else if live_slot is .Some(ext_slot) {
-                            v.image("iosurf", ui.Size { w: page_w, h: surf_h }, ui.ImageId.external(ext_slot))
+                            v.image("iosurf", ui.Size { w: page_w, h: page_h }, ui.ImageId.external(ext_slot))
                         } else if surf_w >= 110.0f32 {
                             let ph_title = v.style(ui.Style {
                                 color: .Some(pal.fg_muted),

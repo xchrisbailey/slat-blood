@@ -889,6 +889,7 @@ pub fn run_smoke_scenarios() -> Result<SmokeStats, str>
 
     let rw = ui.Scene.open<SlatMsg>(4096u64, SMOKE_VIEWPORT_W, SMOKE_VIEWPORT_H)
     let rshell = ui.FakeShell {}
+    restored_app.sync_window_size(SMOKE_VIEWPORT_W, SMOKE_VIEWPORT_H, 2.0f32)
     if smoke_step_and_lint(mut restored_app, mut rshell, outline, mut rw, mut frames, mut lints, "scenario 7: restored session frame") is .Err(e) {
         return .Err(e)
     }
@@ -897,6 +898,10 @@ pub fn run_smoke_scenarios() -> Result<SmokeStats, str>
     for pi in 0u64..3u64 {
         let preset = slat_core.THEME_PRESET_ALL[pi]
         restored_app.set_theme_preset(preset)
+        let (exp_w, exp_h) = restored_app.workspace_size_for_window(SMOKE_VIEWPORT_W, SMOKE_VIEWPORT_H)
+        if (restored_app.last_viewport_w - exp_w).abs() > 0.5f32 || (restored_app.last_viewport_h - exp_h).abs() > 0.5f32 {
+            return .Err("preset ${preset.label()}: workspace viewport mismatch (${restored_app.last_viewport_w}x${restored_app.last_viewport_h} != ${exp_w}x${exp_h})")
+        }
         if smoke_step_and_lint(mut restored_app, mut rshell, outline, mut rw, mut frames, mut lints, "preset ${preset.label()} default") is .Err(e) {
             return .Err(e)
         }

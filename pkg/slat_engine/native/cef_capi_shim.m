@@ -3449,6 +3449,7 @@ int32_t slat_cef_set_viewport(
                 slot->next_frame_id = 0;
             }
         } else {
+            bool was_visible = slot->visible;
             uint32_t prev_w = 1, prev_h = 1;
             slot_expected_pixel_size(slot, &prev_w, &prev_h);
             slot->width_pt = w;
@@ -3462,6 +3463,8 @@ int32_t slat_cef_set_viewport(
                     slot->resize_generation += 1;
                 }
                 slot->resize_pending = true;
+                size_changed = 1;
+            } else if (!was_visible && slot->visible && slot->resize_pending) {
                 size_changed = 1;
             }
         }
