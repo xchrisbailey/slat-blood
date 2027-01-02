@@ -1,6 +1,6 @@
 Package {
     name: "slat_bench"
-    version: "0.1.1"
+    version: "0.2.0"
     entry: "slat_bench.main"
     ffi: .Some { value: Ffi {} }
     deps: [

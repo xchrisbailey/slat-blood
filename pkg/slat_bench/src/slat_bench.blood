@@ -274,7 +274,7 @@ pub fn main() -> u8 {
 }
 
 test "slat_bench bootstrap and percentile math" {
-    assert slat_core.VERSION == "0.1.1"
+    assert slat_core.VERSION == "0.2.0"
     let entry = BenchEntry.from_samples("test/metric", "us", 1u64, [10.0, 2.0, 6.0, 4.0, 8.0], .None)
     assert entry.iterations == 5u64
     assert entry.median == 6.0
