@@ -35,7 +35,7 @@ source "$ROOT_DIR/scripts/lib/codesign.sh"
 
 VERSION="$(awk -F'"' '/version:/ { print $2; exit }' "$ROOT_DIR/pkg/slat_app/package.blood")"
 if [[ -z "$VERSION" ]]; then
-  VERSION="0.2.0"
+  VERSION="0.2.1"
 fi
 
 # Ensure CEF C-API headers are staged before building workspace packages.

@@ -1,6 +1,6 @@
 Package {
     name: "slat_privacy"
-    version: "0.2.0"
+    version: "0.2.1"
     deps: [
         Dep { name: "slat_core", allow_ffi: true }
         Dep { name: "regex", source: .Blood }

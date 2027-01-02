@@ -1,7 +1,7 @@
 namespace slat_core
 
 /// Workspace version matching the Rust `slat-core` crate.
-pub const VERSION: str = "0.2.0"
+pub const VERSION: str = "0.2.1"
 
 /// ASCII byte lowercasing helper.
 pub fn ascii_lower_byte(b: u8) -> u8 {

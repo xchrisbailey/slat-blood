@@ -6,7 +6,7 @@ namespace slat_privacy
 
 test "slat_privacy version matches slat_core" {
     assert version() == slat_core.VERSION
-    assert version() == "0.2.0"
+    assert version() == "0.2.1"
 }
 
 test "disabled features catalog has exact 34 unique entries and preserves turnstile" {
