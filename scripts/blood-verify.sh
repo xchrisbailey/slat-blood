@@ -57,8 +57,8 @@ echo "==> blood test slat_verify --seeds 100"
 blood test slat_verify --seeds 100
 
 if [[ -f "$ROOT_DIR/pkg/slat_app/src/smoke.blood" || -f "$ROOT_DIR/pkg/slat_app/smoke.blood" ]]; then
-  echo "==> blood run slat_app.main -- --smoke"
-  blood run slat_app.main -- --smoke
+  echo "==> blood run slat_app_bin.main -- --smoke"
+  blood run slat_app_bin.main -- --smoke
 fi
 
 echo "[blood-verify] PASS"

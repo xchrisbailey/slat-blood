@@ -320,3 +320,8 @@ pub fn draw_close_button(mut v: ui.View<SlatMsg>, key: str, palette: ThemePalett
     }
     v.on_click(move msg)
 }
+
+priv fn draw_settings_gear(mut v: ui.View<SlatMsg>, pal: ThemePalette, active: bool) {
+    let ink = v.style(ui.Style { color: .Some(if active { pal.fg } else { pal.fg_muted }) })
+    v.icon_styled("gear", "gearshape", ui.Size { w: 14.0f32, h: 14.0f32 }, ui.IconSpec {}, ink)
+}

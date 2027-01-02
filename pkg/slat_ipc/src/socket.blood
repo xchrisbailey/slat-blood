@@ -99,7 +99,7 @@ pub fn IpcListener.accept_raw(listener: IpcListener) -> std.os.Fd needs { std.sy
 }
 
 /// Accepts a connection and splits it into independent NDJSON reader and writer halves.
-pub fn IpcListener.accept(listener: IpcListener) -> (IpcReader, IpcWriter) needs { std.sys.Unix, std.sys.Net, SlatIpcFdSys } fails { IpcError } {
+pub fn IpcListener.accept(listener: IpcListener) -> (IpcReader, IpcWriter) needs { std.sys.Unix, std.sys.Net, std.os.Libc, SlatIpcFdSys } fails { IpcError } {
     let stream = listener.accept_raw()?
     split_stream(move stream)?
 }
@@ -129,13 +129,13 @@ pub fn connect_raw(path: str) -> std.os.Fd needs { std.sys.Unix } fails { IpcErr
 }
 
 /// Connects to an `AF_UNIX` socket and splits it into independent NDJSON reader and writer halves.
-pub fn connect(path: str) -> (IpcReader, IpcWriter) needs { std.sys.Unix, std.sys.Net, SlatIpcFdSys } fails { IpcError } {
+pub fn connect(path: str) -> (IpcReader, IpcWriter) needs { std.sys.Unix, std.sys.Net, std.os.Libc, SlatIpcFdSys } fails { IpcError } {
     let stream = connect_raw(path)?
     split_stream(move stream)?
 }
 
 /// Splits an open Unix stream fd into independent `IpcReader` and `IpcWriter` halves.
-pub fn split_stream(move stream: std.os.Fd) -> (IpcReader, IpcWriter) needs { std.sys.Net, SlatIpcFdSys } fails { IpcError } {
+pub fn split_stream(move stream: std.os.Fd) -> (IpcReader, IpcWriter) needs { std.sys.Net, std.os.Libc, SlatIpcFdSys } fails { IpcError } {
     let raw = stream.borrow().raw_fd()
     let duped = SlatIpcFdSys.dup_fd(raw)
     if duped < 0i32 {

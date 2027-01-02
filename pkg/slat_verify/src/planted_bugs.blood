@@ -33,7 +33,7 @@ priv fn run_all_planted_bugs() -> u8
     needs {
         std.sys.Stdio, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock,
         std.tasks.Tasks,
-        slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, slat_ipc.SlatIpcFdSys,
+        slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, std.os.Libc, slat_ipc.SlatIpcFdSys,
         slat_app.SlatMacSys,
     }
 {
@@ -169,7 +169,7 @@ pub fn verify_bugs() -> u8
     needs {
         std.sys.Stdio, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock,
         std.tasks.Tasks,
-        slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, slat_ipc.SlatIpcFdSys,
+        slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, std.os.Libc, slat_ipc.SlatIpcFdSys,
         slat_app.SlatMacSys,
     }
 {
@@ -183,7 +183,7 @@ pub fn main() -> u8 {
         std.tasks.PoolTasks,
         slat_core.SlatSqliteSys,
         slat_ipc.SlatMachSys,
-        slat_ipc.SlatIpcFdSys,
+        std.os.Libc, slat_ipc.SlatIpcFdSys,
         slat_app.SlatMacSys,
     } {
         verify_bugs()

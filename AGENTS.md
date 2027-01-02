@@ -13,7 +13,7 @@ Issues live in GitHub Issues for `xchrisbailey/slat-blood` via the `gh` CLI. See
 - [GLOSSARY.md](GLOSSARY.md): authoritative terminology (**Space**, **Strip**, **Tile mode**, **Slat**, **Hint mode**, **Vault**, **Filter list**).
 - `docs/adr/`: 0001-0005 are carried over from the Rust app and explain the shared design. [0006](docs/adr/0006-blood-1to1-rewrite-and-benchmarking.md) covers the Blood port and the split into this repo.
 
-## Workspace Layout (`toolchain: "0.0.25"`)
+## Workspace Layout
 
 - `pkg/slat_core`: domain state machine, Strip/Tile/Overview layout, Hints, KeyRouter, TOML config, and macOS `libsqlite3` WAL + FTS5 store.
 - `pkg/slat_privacy`: pure-Blood EasyList/uBlock network + cosmetic adblock engine, `HttpsFirstPolicy`, tracking-param stripper, and Chromium 158 policy catalog.
@@ -27,10 +27,7 @@ Issues live in GitHub Issues for `xchrisbailey/slat-blood` via the `gh` CLI. See
 
 ## Verification Gate
 
-Run before committing or closing any ticket. Blood 0.0.28 and later refuse the 0.0.25 pin, so `export BLOOD_TOOLCHAIN=0.0.25` first:
-
-- `./scripts/blood-verify.sh` (`blood check`, `blood lint`, `blood test`, `slat_verify` seeds, and `--smoke`)
-- After packaging or engine changes: `./scripts/build-blood-app-bundle.sh`, then `python3 scripts/verify-packaged-engine.py "target/debug/Slat Blood.app"`
+Run `make verify` before committing or closing any ticket. It builds the release bundle, runs `./scripts/blood-verify.sh`, and smoke-tests the packaged app and engine. Use the toolchain pinned in `workspace.blood`.
 
 ## Coding Standards
 

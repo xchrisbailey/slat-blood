@@ -137,8 +137,8 @@ fi
 
 (
   cd "$ROOT_DIR"
-  blood build slat_engine.main "${BLOOD_FLAGS[@]}" -o "$MAIN_BIN"
-  blood build slat_engine.helper.main "${BLOOD_FLAGS[@]}" -o "$HELPER_BIN"
+  blood build slat_engine_bin.main "${BLOOD_FLAGS[@]}" -o "$MAIN_BIN"
+  blood build slat_engine_bin.helper.main "${BLOOD_FLAGS[@]}" -o "$HELPER_BIN"
 )
 
 FRAMEWORK_SRC="$(resolve_cef_framework)" || {

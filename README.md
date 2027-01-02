@@ -6,20 +6,24 @@ Both apps use the same config (`~/.config/slat/config.toml`) and the same Slat d
 
 ## Build
 
-Needs Apple Silicon, macOS 15 or later, Clang 16 or later, `zstd`, and Blood 0.0.25. Newer Blood CLIs refuse this pin unless `BLOOD_TOOLCHAIN` is set.
+Needs Apple Silicon, macOS 15 or later, Clang 16 or later, `zstd`, and Blood 0.0.30.
 
-```sh
-export BLOOD_TOOLCHAIN=0.0.25
-./scripts/build-blood-app-bundle.sh --release
-ditto "target/release/Slat Blood.app" "/Applications/Slat Blood.app"
-```
+Run `make install` to build and sign the release app and engine, then copy the bundle to `/Applications/Slat Blood.app`. Quit Slat Blood first.
 
-## Test
-
-```sh
-./scripts/blood-verify.sh
-```
+- `make build` leaves the bundle at `target/release/Slat Blood.app`.
+- `make verify` builds the bundle, runs the Blood test suite, and smoke-tests the packaged app and engine.
 
 ## Benchmarks
 
 `./benchmarks/run-all.sh` compares this build with the Rust app. It looks for a Rust checkout at `../slat`, or at `SLAT_RUST_DIR`. Latest results are in [benchmarks/REPORT.md](benchmarks/REPORT.md).
+
+## Signed updates
+
+Slat Blood uses [bsparkle](https://github.com/xchrisbailey/bsparkle) to check `https://github.com/xchrisbailey/slat-blood/releases/latest/download/update.json`. Use Settings → General → Check for Updates or `:update`. Install the first Developer ID–signed ZIP manually; local `make install` builds are ad hoc and lack the signing team needed for in-place updates.
+
+To release from `main`:
+
+1. Set GitHub Actions secrets `CSC_LINK` (base64 Developer ID Application P12), `CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8` (raw key), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and `BSPARKLE_PRIVATE_KEY` (base64 Ed25519 seed matching `UPDATE_PUBLIC_KEY`). Keep the same bsparkle key across releases. Blood 0.0.30 labels the TLS implementation used by bsparkle as unaudited.
+2. Set a newer version in `pkg/slat_app/package.blood` and `pkg/slat_core/src/slat_core.blood`. Merge the change.
+3. Run **Actions → Release Slat Blood** on `main`. Leave **publish** unchecked to test signing, notarization and manifest verification. Download the workflow artifact to test the signed app.
+4. Run again with **publish** checked to create the `v<version>` release. The signed manifest and ZIP must stay together on the latest public release. Until the first release, the feed URL returns 404.

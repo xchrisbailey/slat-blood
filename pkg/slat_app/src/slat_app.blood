@@ -2,6 +2,7 @@ namespace slat_app
 
 /// Custom `ui.Window.watch_fd` event kind fired when the CEF engine IPC or Mach IOSurface pipe signals wakeup.
 pub const EV_ENGINE_WAKE: u32 = 0x4101u32
+priv const EV_UPDATE_WAKE: u32 = 0x4102u32
 
 /// Default initial window dimensions in logical points.
 pub const INITIAL_WINDOW_W: f32 = 1360.0f32
@@ -373,11 +374,11 @@ priv fn sync_window_effects(
 }
 
 /// Runs the native macOS Slat browser window and event loop.
-priv fn run_live_app() -> u8
+pub fn run_live_app(config: slat_core.Config, updates: bsparkle.ClientHandle) -> u8
     needs {
         std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net,
-        std.tasks.Tasks, ui.WindowHost, ui.MacUnsafeHost,
-        slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, slat_ipc.SlatIpcFdSys,
+        std.tasks.Tasks, ui.WindowHost, ui.MacUnsafeHost, bsparkle.Platform,
+        slat_core.SlatSqliteSys, slat_ipc.SlatMachSys, std.os.Libc, slat_ipc.SlatIpcFdSys,
         SlatMacPlatform, SlatMacSys,
     }
 {
@@ -385,10 +386,6 @@ priv fn run_live_app() -> u8
     let _ = install_bundled_app_icon()
 
     let cfg_path = slat_core.Config.default_path()
-    let config = match cfg_path {
-        .Some(p) => slat_core.Config.load_or_default(p)
-        .None => slat_core.Config.default()
-    }
 
     let store = match slat_core.Store.default_db_path() {
         .Some(db_path) => try { slat_core.Store.open(db_path)? } catch {
@@ -418,14 +415,13 @@ priv fn run_live_app() -> u8
     let sys_dark = SlatMacPlatform.system_is_dark()
 
     let app = SlatApp.with_backends(
-        move config,
+        config.clone(),
         move store,
         EngineBackend.from_real(move real_engine),
         slat_deadbolt.DeadboltBackend.from_live(move live_db),
         sys_dark,
     )
     app.set_config_path(cfg_path)
-    app.set_updater(UpdaterBackend.from_live(LiveUpdaterBackend.new()))
     defer app.close()
 
     let init_theme = ui_theme_of(app.config.theme, app.config.theme_preset, app.system_dark)
@@ -450,6 +446,21 @@ priv fn run_live_app() -> u8
 
     SlatMacPlatform.configure_window_chrome()
     sync_window_fonts(mut sh, app.config.ui_font)
+
+    let update_wake: Option<ui.FdWake> = if updates.wake_fd() >= 0 {
+        sh.watch_fd(updates.wake_fd(), EV_UPDATE_WAKE)
+    } else { .None }
+    defer {
+        if std.mem.take(mut update_wake) is .Some(fw) {
+            let handle = fw
+            handle.close()
+        }
+    }
+    let auto_check = app.config.auto_check_updates
+    let previous_error = updates.last_install_error()
+    if !previous_error.is_empty() {
+        app.update_state = .Failed { error: bsparkle.UpdateError.new(.SwapFailed, previous_error) }
+    }
 
     let wake_fd = app.engine.wake_read_fd()
     let engine_wake: Option<ui.FdWake> = if wake_fd >= 0i32 {
@@ -516,6 +527,9 @@ priv fn run_live_app() -> u8
                     app.quit_requested = true
                     running = false
                     break
+                } else if ev.kind == EV_UPDATE_WAKE {
+                    updates.drain_wake()
+                    if update_wake is .Some(fw) { let _ = fw.rearm() }
                 } else if ev.kind == EV_ENGINE_WAKE {
                     app.engine.drain_wake()
                     if engine_wake is .Some(fw) {
@@ -545,6 +559,12 @@ priv fn run_live_app() -> u8
                     need_rebuild = true
                 }
             }
+
+            if auto_check != app.config.auto_check_updates {
+                auto_check = app.config.auto_check_updates
+                updates.set_auto_check(auto_check)
+            }
+            if app.sync_updates(updates) { need_rebuild = true }
 
             // Drain incoming Mach IOSurfaceRef frames and bind via Window.bind_external.
             // Frame swaps on already-bound slots present directly without rebuilding the UI tree!
@@ -620,29 +640,4 @@ pub fn run_phase5_smoke() -> u8 needs { std.sys.Clock, std.sys.Stdio, slat_core.
         std.sys.IoError { .. } => false
     }
     if wrote_ok { 0u8 } else { 1u8 }
-}
-
-pub fn main() -> u8 {
-    provide {
-        std.sys.Host,
-        std.tasks.PoolTasks,
-        ui.WindowHost,
-        ui.MacUnsafeHost,
-        slat_core.SlatSqliteSys,
-        slat_ipc.SlatMachSys,
-        slat_ipc.SlatIpcFdSys,
-        SlatMacSys,
-        SlatMacPlatformLive,
-    } {
-        let args = std.os.args()
-        for a in args {
-            if a == "--smoke" {
-                return run_smoke()
-            }
-            if a == "--interop-check" {
-                return run_interop_check()
-            }
-        }
-        run_live_app()
-    }
 }
